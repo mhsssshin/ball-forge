@@ -9,7 +9,7 @@ export const ROUND_END_TICKS = Math.round(1.1 * TICK_HZ);
 export const ROUND_LIMIT_TICKS = 35 * TICK_HZ;
 
 export function createMatch(player: Loadout, enemy: Loadout, seed: number, roundsToWin = 1): MatchState {
-  return { sim: createSim(player, enemy, seed), phase: 'aim', phaseTicks: 0, round: 1, roundsToWin, wins: [0, 0], winner: null };
+  return { sim: createSim(player, enemy, seed), phase: 'aim', phaseTicks: 0, round: 1, roundsToWin, wins: [0, 0], winner: null, sparks: 0 };
 }
 
 /** the angle used when the 3 s countdown runs out, and by the AI: toward the opponent with some spread */
@@ -33,6 +33,7 @@ function endRound(m: MatchState): void {
   // a double KO or a time-out goes to the healthier ball; an exact tie goes to the player
   const winner: Team = a.hp / a.maxHp >= b.hp / b.maxHp ? 0 : 1;
   m.wins[winner]++;
+  m.sparks += m.sim.sparks[0];
   m.sim.events.push({ type: 'roundEnd', x: 300, y: 300, team: winner, amount: 0 });
   if (m.wins[winner] >= m.roundsToWin) {
     m.winner = winner;

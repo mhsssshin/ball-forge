@@ -72,8 +72,8 @@ for (const [w, h, touch] of sizes) {
   await tap('result-box');
   await check('5-box');
   await tap('equip-fight');
-  const gimmick = await page.evaluate(() => window.__bf.save.gimmick);
-  if (gimmick !== 'shards') failures.push(`${tag} shards not equipped (${gimmick})`);
+  const wall = await page.evaluate(() => window.__bf.save.wall);
+  if (wall !== 'shards') failures.push(`${tag} shards not equipped (${wall})`);
   // no input: the 3 s countdown must launch by itself
   await page.waitForFunction(() => window.__bf.match.phase === 'clash', null, { timeout: 5000 });
   await page.waitForTimeout(2500);
@@ -86,11 +86,60 @@ for (const [w, h, touch] of sizes) {
   if (retry > 2) failures.push(`${tag} retry took ${retry}s`);
   await tap('forge');
   await check('7-forge');
-  await tap('tab-base');
-  await tap('part-glass');
-  await tap('tab-gimmick');
-  await check('8-forge-gimmick');
-  if ((await page.evaluate(() => window.__bf.save.base)) !== 'glass') failures.push(`${tag} base not equipped`);
+  const widgetIds = await page.evaluate(() => window.__bf.widgets.map((x) => x.id));
+  for (const s of ['base', 'wall', 'aura', 'weapon1', 'weapon2']) if (!widgetIds.includes(`slot-${s}`)) failures.push(`${tag} slot ${s} missing`);
+  const save = () => page.evaluate(() => window.__bf.save);
+  const forge = () => page.evaluate(() => window.__bf.forge);
+  // wheel the list until the card is fully tappable, then tap it
+  const tapPart = async (id) => {
+    for (let i = 0; i < 40; i++) {
+      await page.waitForTimeout(60);
+      const w = await page.evaluate(() => window.__bf.widgets.filter((x) => x.id.startsWith('part-')));
+      const hit = w.find((x) => x.id === `part-${id}`);
+      if (hit && hit.h >= 60) return tap(`part-${id}`);
+      const [x, y] = await point(w[0].x + 20, w[Math.floor(w.length / 2)].y + 20);
+      await page.mouse.move(x, y);
+      const last = w.at(-1).id;
+      await page.mouse.wheel(0, i < 20 ? 60 : -60);
+      void last;
+    }
+    failures.push(`${tag} could not reach part ${id}`);
+  };
+  await tap('slot-base');
+  await tapPart('glass');
+  if ((await save()).base !== 'glass') failures.push(`${tag} base not equipped`);
+  await tap('slot-weapon2');
+  await tapPart('turret');
+  let now = await save();
+  if (now.weapon2 !== 'turret' || now.weapon1 !== 'blade') failures.push(`${tag} weapon2 equip wrong ${now.weapon1}/${now.weapon2}`);
+  await tapPart('blade');
+  now = await save();
+  if (now.weapon2 !== 'blade' || now.weapon1 !== 'blade') failures.push(`${tag} duplicate weapon not allowed`);
+  await tapPart('blade');
+  if ((await save()).weapon2 !== null) failures.push(`${tag} weapon2 not removed`);
+  await tapPart('turret');
+  // drag scroll: the list moves and the drag is not read as a tap
+  const before2 = await forge();
+  const cards = await page.evaluate(() => window.__bf.widgets.filter((x) => x.id.startsWith('part-') && x.h > 20));
+  const [gx, gy] = await point(cards[0].x + cards[0].w / 2, cards.at(-1).y + 10);
+  await page.mouse.move(gx, gy);
+  await page.mouse.down();
+  await page.mouse.move(gx, gy + (before2.scroll > 20 ? 60 : -60) * (await page.evaluate(() => window.__bf.view.scale)), { steps: 6 });
+  await page.mouse.up();
+  await page.waitForTimeout(100);
+  if (before2.scrollMax > 0 && (await forge()).scroll === before2.scroll) failures.push(`${tag} drag did not scroll`);
+  if ((await save()).weapon2 !== 'turret') failures.push(`${tag} drag was read as a tap`);
+  await check('8-forge-weapons');
+  await tap('tab-aura');
+  await tapPart('shield');
+  await tapPart('shield');
+  if ((await save()).aura !== 'shield') failures.push(`${tag} body part toggle wrong`);
+  await check('8-forge-body');
+  await tap('tab-wall');
+  // the last wall part is locked: it can be looked at, not equipped
+  await tapPart('lasersweep');
+  if ((await save()).wall !== 'shards' || (await forge()).pick !== 'lasersweep') failures.push(`${tag} locked part handling wrong`);
+  await check('8-forge-wall');
   await tap('back');
   await check('9-battle');
 

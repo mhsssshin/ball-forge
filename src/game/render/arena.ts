@@ -1,7 +1,6 @@
-/** layered forge arena (cached off-screen), page backdrop, zones, projectiles */
+/** layered forge arena (cached off-screen) and page backdrop */
 import { ARENA } from '../sim/physics';
-import type { Projectile, Zone } from '../sim/types';
-import { INK, circle, ink, poly, star } from './balls';
+import { circle, ink, poly, star } from './shapes';
 
 type C = CanvasRenderingContext2D;
 const PAD = 14;
@@ -76,50 +75,6 @@ export function drawBackdrop(c: C, W: number, H: number, t: number): void {
   for (let i = 0; i < 16; i++) {
     const x = (i * 137.5) % W, y = H - ((t * (14 + (i % 5) * 7) + i * 61) % (H + 20));
     circle(c, x, y, 1.2 + (i % 3)); c.fillStyle = i % 2 ? '#ffb347' : '#ff6a3d'; c.fill();
-  }
-  c.restore();
-}
-
-export function drawZone(c: C, z: Zone, t: number): void {
-  c.save();
-  c.globalAlpha = Math.min(1, z.life * 2, (z.maxLife - z.life) * 8 + 0.2);
-  if (z.kind === 'venom') {
-    c.beginPath();
-    for (let i = 0; i <= 14; i++) {
-      const a = (i / 14) * Math.PI * 2, r = z.r * (0.88 + 0.12 * Math.sin(a * 5 + t * 4));
-      c[i ? 'lineTo' : 'moveTo'](z.x + Math.cos(a) * r, z.y + Math.sin(a) * r);
-    }
-    ink(c, '#4f9a2ccc', 5);
-    circle(c, z.x, z.y, z.r * 0.6); c.fillStyle = '#8ee04a99'; c.fill();
-    for (let i = 0; i < 5; i++) {
-      const k = (t * 0.9 + i * 0.23) % 1, a = i * 2.4;
-      circle(c, z.x + Math.cos(a) * z.r * 0.5, z.y + Math.sin(a) * z.r * 0.5 - k * 14, 3 + k * 6); ink(c, '#d4ff8a', 2);
-    }
-  } else {
-    for (let pass = 0; pass < 2; pass++) {
-      c.strokeStyle = pass ? '#eeeaff' : INK; c.lineWidth = pass ? 2.5 : 6; c.beginPath();
-      for (let i = 0; i < 8; i++) { const a = (i * Math.PI) / 4; c.moveTo(z.x, z.y); c.lineTo(z.x + Math.cos(a) * z.r, z.y + Math.sin(a) * z.r); }
-      for (const k of [0.35, 0.65, 0.95]) for (let i = 0; i <= 8; i++) { const a = (i * Math.PI) / 4; c[i ? 'lineTo' : 'moveTo'](z.x + Math.cos(a) * z.r * k, z.y + Math.sin(a) * z.r * k); }
-      c.stroke();
-    }
-  }
-  c.restore();
-}
-
-export function drawProjectile(c: C, p: Projectile, t: number): void {
-  const a = Math.atan2(p.vy, p.vx);
-  c.save();
-  c.translate(p.x, p.y);
-  c.rotate(a);
-  poly(c, [-30, 0, -4, -p.r * 0.7, -4, p.r * 0.7]);
-  c.fillStyle = p.kind === 'bullet' ? '#ffb34788' : '#bff3ff66'; c.fill();
-  if (p.kind === 'bullet') {
-    circle(c, 0, 0, p.r); ink(c, '#ffd23f', 3.5);
-    circle(c, 2, -2, p.r * 0.4); c.fillStyle = '#fff'; c.fill();
-  } else {
-    c.rotate(t * 14);
-    poly(c, [p.r * 1.5, 0, -p.r * 0.6, p.r, -p.r * 0.9, -p.r * 0.8]); ink(c, '#9deaff', 3);
-    poly(c, [p.r * 0.9, 0, -p.r * 0.3, -p.r * 0.4, -p.r * 0.2, p.r * 0.1]); c.fillStyle = '#fff'; c.fill();
   }
   c.restore();
 }

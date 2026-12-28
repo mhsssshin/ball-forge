@@ -1,17 +1,17 @@
 import { DT, GAME_ID, TEST_HOOK } from './config';
 import { play, setMuted, unlockAudio, type Sound } from './game/audio/sfx';
 import { drawBackdrop } from './game/render/arena';
-import { circle, ink, poly } from './game/render/balls';
 import { Fx, outlined } from './game/render/fx';
-import { battleLayout, computeView, type View } from './game/render/layout';
+import { CARD_GAP, CARD_H, battleLayout, computeView, forgeLayout, type View } from './game/render/layout';
 import { drawScene } from './game/render/scene';
-import { drawBattleHud, drawForge, drawModal, type App, type Modal, type Tab } from './game/render/screens';
+import { circle, ink, poly } from './game/render/shapes';
+import { drawBattleHud, drawForge, drawModal, idsFor, type App, type Modal } from './game/render/screens';
 import { Ui } from './game/render/ui';
-import { champion, partDef } from './game/sim/data';
+import { categoryOf, champion, partDef } from './game/sim/data';
 import { AIM_TICKS, createMatch, launch, stepMatch } from './game/sim/match';
-import { applyMatchResult, claimOffline, computeOffline, equip, openBox, playerLoadout, upgrade } from './game/sim/meta';
+import { applyMatchResult, claimOffline, computeOffline, equip, openBox, playerLoadout, slotFor, unequip, upgrade } from './game/sim/meta';
 import { ARENA, hashSim } from './game/sim/physics';
-import type { MatchState, PartId, SimEvent } from './game/sim/types';
+import type { MatchState, PartId, SimEvent, SlotId } from './game/sim/types';
 import { platform } from './platform/crazygames';
 import { loadSave, writeSave } from './platform/storage';
 
@@ -41,6 +41,17 @@ let clock = 0;
 let matchSeed = (save.seed + save.wins * 31 + save.losses * 17) >>> 0;
 let paused = false;
 const aiming = { on: false };
+/** a press inside the part list: it becomes a tap on release unless the finger moved */
+const drag = { on: false, moved: false, x: 0, y: 0, from: 0 };
+
+/** brings the equipped card of the current slot into view */
+function showEquipped(): void {
+  const L = forgeLayout(view);
+  const id = app.save[app.slot];
+  const i = id ? idsFor(app.slot).indexOf(id) : 0;
+  const rowTop = Math.floor(Math.max(0, i) / L.cols) * (CARD_H + CARD_GAP);
+  app.scroll = Math.max(0, rowTop - (L.grid.h - CARD_H) / 2);
+}
 
 const persist = (): void => { save.lastSeen = Date.now(); writeSave(save); };
 
@@ -71,8 +82,10 @@ const app: App = {
   match: undefined as unknown as MatchState,
   get ads() { return platform.adsAvailable; },
   intro: true,
-  tab: 'weapon' as Tab,
-  pick: save.weapon,
+  slot: 'weapon1',
+  pick: save.weapon1,
+  scroll: 0,
+  scrollMax: 0,
   modal: null,
   fight() {
     app.restart();
@@ -89,7 +102,7 @@ const app: App = {
   },
   openForge() {
     screen = 'forge';
-    app.pick = app.tab === 'gimmick' ? (save.gimmick ?? 'shards') : save[app.tab];
+    app.selectSlot(app.slot);
     app.modal = null;
     app.intro = false;
     platform.gameplayStop();
@@ -112,9 +125,16 @@ const app: App = {
     persist();
     play('tap');
   },
+  selectSlot(slot: SlotId) {
+    app.slot = slot;
+    app.pick = save[slot] ?? idsFor(slot)[0];
+    showEquipped();
+    play('tap');
+  },
   choose(id: PartId) {
     app.pick = id;
-    if (equip(save, id)) persist();
+    // tapping the part already in an optional slot takes it off
+    if (save[app.slot] === id ? unequip(save, app.slot) : equip(save, id, app.slot)) persist();
     play('tap');
   },
   upgrade(pay) {
@@ -134,7 +154,10 @@ const app: App = {
     play('tap');
   },
   equipAndFight(id: PartId) {
-    if (!(save.gimmick === id)) equip(save, id);
+    // a new weapon fills the empty second slot first
+    const slot = slotFor(id, categoryOf(id) === 'weapon' && !save.weapon2 ? 'weapon2' : undefined);
+    equip(save, id, slot);
+    app.slot = slot;
     app.pick = id;
     persist();
     app.restart();
@@ -174,7 +197,7 @@ function offlineCheck(): void {
   else persist();
 }
 
-const SOUNDS: Partial<Record<SimEvent['type'], Sound>> = { collide: 'clang', wall: 'wall', explode: 'boom', pulse: 'zap', shot: 'shot', shards: 'slash', zone: 'splat', split: 'splat', ko: 'boom', launch: 'launch', charge: 'zap' };
+const SOUNDS: Partial<Record<SimEvent['type'], Sound>> = { collide: 'clang', wall: 'wall', explode: 'boom', pulse: 'zap', shot: 'shot', beam: 'zap', arc: 'zap', zone: 'splat', split: 'splat', ko: 'boom', launch: 'launch', charge: 'zap', gold: 'tap' };
 
 function onEvents(events: SimEvent[], demo: boolean): void {
   const m = app.match;
@@ -188,7 +211,7 @@ function onEvents(events: SimEvent[], demo: boolean): void {
     if (e.type === 'matchEnd' && !settled) {
       settled = true;
       const won = e.team === 0;
-      const r = applyMatchResult(save, save.stage, won);
+      const r = applyMatchResult(save, save.stage, won, m.sparks);
       persist();
       resultModal = { kind: 'result', won, coins: r.coins, unlocked: r.unlockedStage, doubled: false };
       endTimer = 0.6;
@@ -305,6 +328,14 @@ canvas.addEventListener('pointerdown', (e) => {
   e.preventDefault();
   unlockAudio();
   const p = toView(e);
+  if (screen === 'forge' && !app.modal) {
+    const g = forgeLayout(view).grid;
+    if (p.x >= g.x && p.x <= g.x + g.w && p.y >= g.y && p.y <= g.y + g.h) {
+      Object.assign(drag, { on: true, moved: false, x: p.x, y: p.y, from: app.scroll });
+      canvas.setPointerCapture(e.pointerId);
+      return;
+    }
+  }
   if (ui.hit(p.x, p.y)) return;
   if (screen !== 'battle' || app.intro || app.modal || app.match.phase !== 'aim') return;
   const a = battleLayout(view).arena;
@@ -313,8 +344,25 @@ canvas.addEventListener('pointerdown', (e) => {
   canvas.setPointerCapture(e.pointerId);
   aimAt(p.x, p.y);
 });
-canvas.addEventListener('pointermove', (e) => { if (aiming.on) { const p = toView(e); aimAt(p.x, p.y); } });
+canvas.addEventListener('pointermove', (e) => {
+  if (drag.on) {
+    const p = toView(e);
+    if (Math.hypot(p.x - drag.x, p.y - drag.y) > 8) drag.moved = true;
+    if (drag.moved) app.scroll = Math.min(app.scrollMax, Math.max(0, drag.from - (p.y - drag.y)));
+  } else if (aiming.on) { const p = toView(e); aimAt(p.x, p.y); }
+});
+canvas.addEventListener('wheel', (e) => {
+  if (screen !== 'forge' || app.modal) return;
+  e.preventDefault();
+  app.scroll = Math.min(app.scrollMax, Math.max(0, app.scroll + (e.deltaY * (e.deltaMode === 1 ? 32 : 1)) / view.scale));
+}, { passive: false });
 canvas.addEventListener('pointerup', (e) => {
+  if (drag.on) {
+    drag.on = false;
+    const p = toView(e);
+    if (!drag.moved) ui.hit(p.x, p.y);
+    return;
+  }
   if (!aiming.on) return;
   aiming.on = false;
   const p = toView(e);
@@ -322,7 +370,7 @@ canvas.addEventListener('pointerup', (e) => {
   // the countdown may already have launched the ball
   if (aim !== null && launch(app.match, aim)) onEvents(app.match.sim.events.splice(0), false);
 });
-canvas.addEventListener('pointercancel', () => { aiming.on = false; });
+canvas.addEventListener('pointercancel', () => { aiming.on = false; drag.on = false; });
 canvas.addEventListener('contextmenu', (e) => e.preventDefault());
 
 window.addEventListener('keydown', (e) => {
@@ -379,6 +427,7 @@ async function boot(): Promise<void> {
     get screen() { return app.intro ? 'intro' : screen; },
     get modal() { return app.modal?.kind ?? null; },
     get save() { return structuredClone(save); },
+    get forge() { return { slot: app.slot, pick: app.pick, scroll: app.scroll, scrollMax: app.scrollMax }; },
     get match() {
       const m = app.match;
       return { phase: m.phase, winner: m.winner, wins: [...m.wins], tick: m.sim.tick, hp: [m.sim.balls[0].hp, m.sim.balls[1].hp], hash: hashSim(m.sim) };

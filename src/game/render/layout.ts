@@ -47,47 +47,65 @@ export function battleLayout(v: View): BattleLayout {
   };
 }
 
-export interface ForgeLayout { title: Rect; wallet: Rect; preview: Rect; tabs: Rect[]; cards: Rect[]; info: Rect; upScrap: Rect; upCoins: Rect; box: Rect; back: Rect }
+export interface ForgeLayout { title: Rect; wallet: Rect; preview: Rect; slots: Rect[]; tabs: Rect[]; grid: Rect; cols: number; info: Rect; upScrap: Rect; upCoins: Rect; box: Rect; back: Rect }
+
+export const CARD_H = 76;
+export const CARD_GAP = 6;
+
+const row = (n: number, x: number, y: number, w: number, h: number): Rect[] => {
+  const cw = (w - (n - 1) * CARD_GAP) / n;
+  return Array.from({ length: n }, (_, i) => r(x + i * (cw + CARD_GAP), y, cw, h));
+};
 
 export function forgeLayout(v: View): ForgeLayout {
   const { W, H } = v;
-  const grid = (x: number, y: number, w: number, h: number): Rect[] => {
-    const cw = (w - 12) / 3, ch = (h - 6) / 2;
-    return [0, 1, 2, 3, 4, 5].map((i) => r(x + (i % 3) * (cw + 6), y + Math.floor(i / 3) * (ch + 6), cw, ch));
-  };
-  const tabs = (x: number, y: number, w: number, h: number): Rect[] => {
-    const tw = (w - 12) / 3;
-    return [0, 1, 2].map((i) => r(x + i * (tw + 6), y, tw, h));
-  };
   if (v.landscape) {
-    const left = Math.min(250, Math.round(W * 0.31));
+    const left = Math.min(230, Math.round(W * 0.29));
     const x = left + 16, w = W - x - 8;
     return {
-      title: r(8, 8, left, 30),
-      preview: r(8, 44, left, H - 112),
-      wallet: r(8, H - 60, left, 52),
-      tabs: tabs(x, 8, w, 46),
-      cards: grid(x, 60, w, 182),
-      info: r(x, 248, w, 68),
-      upScrap: r(x, 322, w * 0.25 - 4, 60),
-      upCoins: r(x + w * 0.25, 322, w * 0.25 - 4, 60),
-      box: r(x + w * 0.5, 322, w * 0.3 - 4, 60),
-      back: r(x + w * 0.8, 322, w * 0.2, 60),
+      title: r(8, 8, left, 28),
+      preview: r(8, 42, left, H - 154),
+      wallet: r(8, H - 106, left, 42),
+      box: r(8, H - 58, left, 50),
+      slots: row(5, x, 8, w, 62),
+      tabs: row(3, x, 76, w, 40),
+      grid: r(x, 122, w, H - 252),
+      cols: 5,
+      info: r(x, H - 124, w, 62),
+      upScrap: r(x, H - 56, w * 0.36 - 4, 50),
+      upCoins: r(x + w * 0.36, H - 56, w * 0.36 - 4, 50),
+      back: r(x + w * 0.72, H - 56, w * 0.28, 50),
     };
   }
-  const ph = Math.max(130, H - 520);
-  const y = 82 + ph + 6;
+  const ph = Math.max(104, Math.round((H - 660) * 0.4) + 104);
+  const sy = 36 + ph + 6;
+  const gy = sy + 62 + 44;
   return {
-    title: r(8, 8, W - 16, 30),
-    wallet: r(8, 40, W - 16, 36),
-    preview: r(8, 82, W - 16, ph),
-    tabs: tabs(8, y, W - 16, 46),
-    cards: grid(8, y + 52, W - 16, 186),
-    info: r(8, y + 244, W - 16, 66),
-    upScrap: r(8, H - 112, (W - 22) / 2, 48),
-    upCoins: r(14 + (W - 22) / 2, H - 112, (W - 22) / 2, 48),
-    box: r(8, H - 58, W * 0.62, 50),
-    back: r(14 + W * 0.62, H - 58, W - 22 - W * 0.62, 50),
+    title: r(8, 6, W - 16, 26),
+    preview: r(8, 36, W - 16, ph),
+    wallet: r(W - 126, 40, 114, 26),
+    slots: row(5, 8, sy, W - 16, 62),
+    tabs: row(3, 8, sy + 66, W - 16, 40),
+    grid: r(8, gy + 4, W - 16, H - gy - 4 - 176),
+    cols: 4,
+    info: r(8, H - 170, W - 16, 62),
+    upScrap: r(8, H - 102, (W - 22) / 2, 46),
+    upCoins: r(14 + (W - 22) / 2, H - 102, (W - 22) / 2, 46),
+    box: r(8, H - 54, W * 0.62, 48),
+    back: r(14 + W * 0.62, H - 54, W - 22 - W * 0.62, 48),
+  };
+}
+
+/** card rects of a scrolled list of `count` parts inside the forge grid */
+export function gridCards(L: ForgeLayout, count: number, scroll: number): { cards: Rect[]; max: number } {
+  const g = L.grid;
+  const cw = (g.w - 10 - (L.cols - 1) * CARD_GAP) / L.cols;
+  const rows = Math.ceil(count / L.cols);
+  const max = Math.max(0, rows * (CARD_H + CARD_GAP) - CARD_GAP - g.h);
+  const off = Math.min(max, Math.max(0, scroll));
+  return {
+    max,
+    cards: Array.from({ length: count }, (_, i) => r(g.x + (i % L.cols) * (cw + CARD_GAP), g.y + Math.floor(i / L.cols) * (CARD_H + CARD_GAP) - off, cw, CARD_H)),
   };
 }
 

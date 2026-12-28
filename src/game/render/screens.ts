@@ -1,15 +1,19 @@
 /** battle HUD, forge (workshop) and the dialogs; reads app state and reports taps through `App` */
-import { BASES, BASE_IDS, CHAMPIONS, GIMMICKS, GIMMICK_IDS, MAX_LEVEL, WEAPONS, WEAPON_IDS, champion, partDef } from '../sim/data';
+import { AURA_IDS, BASES, BASE_IDS, CHAMPIONS, MAX_LEVEL, WALL_IDS, WEAPON_IDS, categoryOf, champion, partDef, type Category } from '../sim/data';
 import { BOX_COST, canOpenBox, levelOf, playerLoadout, upgradeCost, type BoxResult, type OfflineReport } from '../sim/meta';
 import { maxHpOf } from '../sim/physics';
-import type { Loadout, MatchState, PartId, SaveData } from '../sim/types';
-import { INK, circle, drawBall, drawGimmick, drawPartIcon, drawWeapon, ink } from './balls';
+import type { Loadout, MatchState, PartId, SaveData, SlotId } from '../sim/types';
+import { IDLE_AURA, drawAura } from './auraArt';
+import { drawBall } from './balls';
 import { outlined } from './fx';
-import { battleLayout, forgeLayout, modalLayout, type Rect, type View } from './layout';
+import { drawPartIcon } from './icons';
+import { battleLayout, forgeLayout, gridCards, modalLayout, type Rect, type View } from './layout';
+import { INK, circle, ink } from './shapes';
 import { box, type Ui } from './ui';
+import { drawWallIcon } from './wallArt';
+import { drawWeapon } from './weaponArt';
 
 type C = CanvasRenderingContext2D;
-export type Tab = 'base' | 'weapon' | 'gimmick';
 export type Modal =
   | { kind: 'result'; won: boolean; coins: number; unlocked: number | null; doubled: boolean }
   | { kind: 'box'; result: BoxResult }
@@ -20,8 +24,12 @@ export interface App {
   match: MatchState;
   ads: boolean;
   intro: boolean;
-  tab: Tab;
+  /** forge: the equip position being filled */
+  slot: SlotId;
   pick: PartId;
+  /** forge: list offset and its limit, in view units */
+  scroll: number;
+  scrollMax: number;
   modal: Modal | null;
   fight(): void;
   restart(): void;
@@ -30,6 +38,7 @@ export interface App {
   stage(delta: number): void;
   toggleMode(): void;
   toggleMute(): void;
+  selectSlot(slot: SlotId): void;
   choose(id: PartId): void;
   upgrade(pay: 'scrap' | 'coins'): void;
   openBox(): void;
@@ -39,10 +48,32 @@ export interface App {
   doubleCoins(): void;
 }
 
+export const SLOTS: { id: SlotId; label: string }[] = [
+  { id: 'base', label: '베이스' }, { id: 'wall', label: '벽' }, { id: 'aura', label: '몸' }, { id: 'weapon1', label: '무기1' }, { id: 'weapon2', label: '무기2' },
+];
+const CATEGORY_KO: Record<Category, string> = { base: '베이스 공', weapon: '무기', aura: '몸에 두르기', wall: '벽 기믹' };
+const IDS: Record<Category, readonly PartId[]> = { base: BASE_IDS, weapon: WEAPON_IDS, aura: AURA_IDS, wall: WALL_IDS };
+export const categoryOfSlot = (s: SlotId): Category => (s === 'weapon1' || s === 'weapon2' ? 'weapon' : s);
+export const idsFor = (s: SlotId): readonly PartId[] => IDS[categoryOfSlot(s)];
+
+function emptyMark(c: C, x: number, y: number, r: number): void {
+  c.save();
+  circle(c, x, y, r); c.setLineDash([3, 4]); c.lineWidth = 2; c.strokeStyle = '#8a78b8'; c.stroke();
+  c.restore();
+}
+
+/** the five equipped parts in one row */
+function partRow(c: C, x: number, y: number, w: number, s: number, parts: (PartId | null)[]): void {
+  const step = w / parts.length;
+  parts.forEach((id, i) => {
+    const cx = x + step * i + step / 2;
+    if (id) drawPartIcon(c, id, cx, y, s);
+    else emptyMark(c, cx, y, s * 0.7);
+  });
+}
+
 function fighterPanel(c: C, r: Rect, name: string, l: Loadout, hp: number, max: number, wins: number, need: number, color: string): void {
   box(c, r, '#2c2342');
-  const tall = r.h > 90;
-  const lv = l.levels;
   outlined(c, name, r.x + 10, r.y + 16, 16, color, r.w - 20 - (need > 1 ? 40 : 0), 'left');
   if (need > 1) for (let i = 0; i < need; i++) { circle(c, r.x + r.w - 14 - i * 14, r.y + 15, 5); ink(c, i < wins ? '#ffd23f' : '#4a3f66', 2); }
   const bar = { x: r.x + 8, y: r.y + 29, w: r.w - 16, h: 17 };
@@ -51,23 +82,10 @@ function fighterPanel(c: C, r: Rect, name: string, l: Loadout, hp: number, max: 
   c.fillStyle = color; c.fillRect(bar.x + 2, bar.y + 2, (bar.w - 4) * f, bar.h - 4);
   c.fillStyle = '#ffffff55'; c.fillRect(bar.x + 2, bar.y + 2, (bar.w - 4) * f, 4);
   outlined(c, `${Math.ceil(hp)} / ${max}`, bar.x + bar.w / 2, bar.y + bar.h / 2 + 1, 13, '#fff', bar.w);
-  const parts: [PartId, number][] = [[l.base, lv.base], [l.weapon, lv.weapon]];
-  if (l.gimmick) parts.push([l.gimmick, lv.gimmick]);
-  if (tall) {
-    const step = (r.w - 16) / 3;
-    parts.forEach(([id, level], i) => {
-      const x = r.x + 8 + step * i + step / 2;
-      drawPartIcon(c, id, x, r.y + 70, Math.min(19, step / 2 - 2));
-      outlined(c, `Lv${level}`, x, r.y + 99, 11, '#ffe9a8', step);
-    });
-  } else {
-    const y = r.y + r.h - 12, step = (r.w - 16) / 3;
-    parts.forEach(([id, level], i) => {
-      const x = r.x + 8 + step * i;
-      if (r.h > 66) { drawPartIcon(c, id, x + 11, y + 1, 10); outlined(c, `${partDef(id).ko} ${level}`, x + 25, y + 2, 12, '#ffe9a8', step - 29, 'left'); }
-      else outlined(c, `${partDef(id).ko} ${level}`, x + step / 2, y + 1, 11, '#ffe9a8', step - 4);
-    });
-  }
+  const tall = r.h > 90;
+  const s = Math.min(tall ? 17 : r.h > 70 ? 11 : 10, (r.w - 16) / 10 - 1);
+  partRow(c, r.x + 8, tall ? r.y + 74 : r.y + r.h - 14, Math.min(r.w - 16, tall ? r.w - 16 : 220), s, [l.base, l.wall, l.aura, l.weapon1, l.weapon2]);
+  if (tall) outlined(c, '베 · 벽 · 몸 · 무1 · 무2', r.x + r.w / 2, r.y + 100, 10, '#b9aed8', r.w - 12);
 }
 
 export function drawBattleHud(c: C, v: View, ui: Ui, app: App): void {
@@ -94,66 +112,109 @@ export function drawBattleHud(c: C, v: View, ui: Ui, app: App): void {
   ui.button(c, 'sound', L.sound, save.muted ? '소리 꺼짐' : '소리', () => app.toggleMute(), { size: 14 });
 }
 
+/** the equipped build, turning, with both weapons and the body part */
+function preview(c: C, p: Rect, s: SaveData, t: number, landscape: boolean): void {
+  box(c, p, '#3a2c58');
+  const cx = p.x + p.w / 2, cy = p.y + p.h / 2 + 4;
+  const R = landscape ? Math.min(p.w * 0.17, p.h * 0.19) : p.h * 0.22;
+  c.save();
+  c.beginPath(); c.rect(p.x + 2, p.y + 2, p.w - 4, p.h - 4); c.clip();
+  c.translate(cx, cy);
+  circle(c, 0, 0, R * 2.1); c.fillStyle = '#ffb34718'; c.fill();
+  c.scale(R / 56, R / 56);
+  const state = { ...IDLE_AURA, calm: (t * 3) % 10 };
+  if (s.aura) drawAura(c, s.aura, 0, 0, 56, t, 'under', state, false);
+  drawBall(c, 0, 0, 56, { base: s.base, look: t });
+  if (s.aura) drawAura(c, s.aura, 0, 0, 56, t, 'over', state, false);
+  [s.weapon1, s.weapon2].forEach((id, i) => {
+    if (id) drawWeapon(c, id, 0, 0, 56, { angle: (i ? Math.PI - t * 1.6 : t * 1.6), timer: t, slot: i });
+  });
+  c.restore();
+  if (s.wall) {
+    drawWallIcon(c, s.wall, p.x + 24, p.y + p.h - 22, 15);
+    outlined(c, partDef(s.wall).ko, p.x + 8, p.y + p.h - 46, 11, '#fff', 90, 'left');
+  }
+}
+
 export function drawForge(c: C, v: View, ui: Ui, app: App, t: number): void {
   const L = forgeLayout(v);
   const s = app.save;
   ui.region('title', L.title);
-  outlined(c, '대장간 정비소', L.title.x + L.title.w / 2, L.title.y + L.title.h / 2, 22, '#ffd23f', L.title.w);
-  ui.region('wallet', L.wallet);
+  outlined(c, '대장간 정비소', L.title.x + L.title.w / 2, L.title.y + L.title.h / 2, 20, '#ffd23f', L.title.w);
+  ui.region('preview', L.preview);
+  preview(c, L.preview, s, t, v.landscape);
+  // the wallet sits inside the preview in portrait and under it in landscape
+  if (v.landscape) ui.region('wallet', L.wallet);
   box(c, L.wallet, '#2c2342');
-  outlined(c, `코인 ${s.coins}  ·  조각 ${s.scrap}`, L.wallet.x + L.wallet.w / 2, L.wallet.y + L.wallet.h / 2, 16, '#ffe9a8', L.wallet.w - 12);
+  outlined(c, `코인 ${s.coins} · 조각 ${s.scrap}`, L.wallet.x + L.wallet.w / 2, L.wallet.y + L.wallet.h / 2, v.landscape ? 14 : 11, '#ffe9a8', L.wallet.w - 10);
 
-  // live rotating preview of the equipped build
-  const p = L.preview;
-  ui.region('preview', p);
-  box(c, p, '#3a2c58');
-  const cx = p.x + p.w / 2, cy = p.y + p.h / 2 - 6;
-  const R = Math.min(p.w, p.h) * 0.17;
-  c.save();
-  circle(c, cx, cy, R * 2.3); c.fillStyle = '#ffb34722'; c.fill();
-  c.translate(cx, cy);
-  c.scale(R / 40, R / 40);
-  drawBall(c, 0, 0, 40, { base: s.base, look: t });
-  drawWeapon(c, s.weapon, 0, 0, 40, t * (s.weapon === 'axe' ? 2.6 : s.weapon === 'blade' ? 4 : 1.2), (t % 2) / 2);
-  c.restore();
-  if (s.gimmick) drawGimmick(c, s.gimmick, p.x + 26, p.y + p.h - 28, 18);
-  outlined(c, `${BASES[s.base].ko} + ${WEAPONS[s.weapon].ko}${s.gimmick ? ` + ${GIMMICKS[s.gimmick].ko}` : ''}`, cx, p.y + p.h - 12, 12, '#fff', p.w - (s.gimmick ? 92 : 12));
-
-  const tabs: [Tab, string][] = [['base', '베이스 공'], ['weapon', '무기'], ['gimmick', '벽 기믹']];
-  tabs.forEach(([id, label], i) => ui.button(c, `tab-${id}`, L.tabs[i], label, () => { app.tab = id; app.pick = id === 'gimmick' ? (s.gimmick ?? 'shards') : s[id]; }, { size: 16, selected: app.tab === id, fill: app.tab === id ? '#d0662c' : '#54467e' }));
-
-  const ids: PartId[] = app.tab === 'base' ? BASE_IDS : app.tab === 'weapon' ? WEAPON_IDS : GIMMICK_IDS;
-  ids.forEach((id, i) => {
-    const r = L.cards[i];
-    const owned = s.owned.includes(id);
-    const on = s.base === id || s.weapon === id || s.gimmick === id;
-    ui.button(c, `part-${id}`, r, '', () => app.choose(id), { fill: on ? '#2f8a6a' : app.pick === id ? '#7a66b8' : '#463a6c', selected: app.pick === id });
-    c.save();
-    if (!owned) c.globalAlpha = 0.3;
-    drawPartIcon(c, id, r.x + r.w / 2, r.y + r.h * 0.38, Math.min(r.w, r.h) * 0.29);
-    c.restore();
-    outlined(c, partDef(id).ko, r.x + r.w / 2, r.y + r.h - 22, 12, owned ? '#fff' : '#b9aed8', r.w - 10);
-    if (on) outlined(c, '장착', r.x + 24, r.y + 14, 11, '#b9ffd8');
-    else if (!owned) outlined(c, '잠김', r.x + 24, r.y + 14, 11, '#ff9aa8');
-    if (owned) outlined(c, `Lv${levelOf(s, id)}`, r.x + r.w - 20, r.y + 14, 11, '#ffe9a8');
+  SLOTS.forEach(({ id, label }, i) => {
+    const r = L.slots[i];
+    const part = s[id];
+    const active = app.slot === id;
+    ui.button(c, `slot-${id}`, r, '', () => app.selectSlot(id), { fill: active ? '#d0662c' : '#463a6c', selected: active });
+    outlined(c, label, r.x + r.w / 2, r.y + 12, 11, '#ffe9a8', r.w - 8);
+    if (part) drawPartIcon(c, part, r.x + r.w / 2, r.y + 31, 12);
+    else emptyMark(c, r.x + r.w / 2, r.y + 31, 10);
+    outlined(c, part ? partDef(part).ko : '비었음', r.x + r.w / 2, r.y + 48, 10, part ? '#fff' : '#b9aed8', r.w - 8);
   });
+
+  const category = categoryOfSlot(app.slot);
+  const tabs: [Category, SlotId, string][] = [['weapon', app.slot === 'weapon2' ? 'weapon2' : 'weapon1', `무기 ${WEAPON_IDS.length}`], ['aura', 'aura', `몸 ${AURA_IDS.length}`], ['wall', 'wall', `벽 ${WALL_IDS.length}`]];
+  tabs.forEach(([cat, slot, label], i) => ui.button(c, `tab-${cat}`, L.tabs[i], label, () => app.selectSlot(slot), { size: 15, selected: category === cat, fill: category === cat ? '#d0662c' : '#54467e' }));
+
+  const ids = idsFor(app.slot);
+  const { cards, max } = gridCards(L, ids.length, app.scroll);
+  app.scrollMax = max;
+  app.scroll = Math.min(max, Math.max(0, app.scroll));
+  const g = L.grid;
+  c.save();
+  c.beginPath(); c.rect(g.x, g.y, g.w, g.h); c.clip();
+  ids.forEach((id, i) => {
+    const r = cards[i];
+    const top = Math.max(r.y, g.y), bottom = Math.min(r.y + r.h, g.y + g.h);
+    if (bottom - top < 2) return;
+    const owned = s.owned.includes(id);
+    const marks = SLOTS.filter((x) => s[x.id] === id).map((x) => (x.id === 'weapon1' ? '1' : x.id === 'weapon2' ? '2' : ''));
+    const here = s[app.slot] === id;
+    const style = { fill: here ? '#2f8a6a' : app.pick === id ? '#7a66b8' : marks.length ? '#3a6a66' : '#463a6c', selected: app.pick === id, hit: { x: r.x, y: top, w: r.w, h: bottom - top } };
+    // a sliver at the edge is drawn but cannot be tapped by accident
+    ui.button(c, `part-${id}`, r, '', () => app.choose(id), { ...style, hit: bottom - top < 24 ? { x: 0, y: 0, w: 0, h: 0 } : style.hit });
+    c.save();
+    if (!owned) c.globalAlpha = 0.45;
+    drawPartIcon(c, id, r.x + r.w / 2, r.y + 33, 19);
+    c.restore();
+    outlined(c, partDef(id).ko, r.x + r.w / 2, r.y + r.h - 15, 11, owned ? '#fff' : '#b9aed8', r.w - 8);
+    if (marks.length) outlined(c, marks.join('') ? `장착${marks.join('·')}` : '장착', r.x + 6, r.y + 12, 10, '#b9ffd8', r.w * 0.6, 'left');
+    else if (!owned) outlined(c, '잠김', r.x + 6, r.y + 12, 10, '#ff9aa8', r.w * 0.6, 'left');
+    if (owned && levelOf(s, id) > 1) outlined(c, `Lv${levelOf(s, id)}`, r.x + r.w - 6, r.y + 12, 10, '#ffe9a8', r.w * 0.4, 'right');
+  });
+  c.restore();
+  if (max > 0) {
+    const h = Math.max(24, (g.h * g.h) / (g.h + max));
+    box(c, { x: g.x + g.w - 6, y: g.y, w: 6, h: g.h }, '#2c2342', 3, 2);
+    box(c, { x: g.x + g.w - 6, y: g.y + (g.h - h) * (app.scroll / max), w: 6, h }, '#ffd23f', 3, 2);
+  }
 
   const owned = s.owned.includes(app.pick);
   const d = partDef(app.pick);
   const lv = levelOf(s, app.pick);
+  const slotLabel = SLOTS.find((x) => x.id === app.slot)!.label;
   ui.region('info', L.info);
   box(c, L.info, '#2c2342');
   const ix = L.info.x + L.info.w / 2;
-  outlined(c, `${d.ko} (${d.name})${owned ? `  Lv ${lv}/${MAX_LEVEL}` : ''}`, ix, L.info.y + 18, 16, d.color, L.info.w - 12);
-  outlined(c, d.trait, ix, L.info.y + 39, 13, '#fff', L.info.w - 12);
-  outlined(c, !owned ? '파츠 상자에서 획득' : app.tab === 'base' ? '레벨당 최대 체력 +8%' : app.tab === 'weapon' ? '레벨당 무기 피해 +12%' : s.gimmick === app.pick ? '장착 중 · 카드를 다시 누르면 해제' : '레벨당 기믹 효과 +12%', ix, L.info.y + 56, 11, '#b9aed8', L.info.w - 12);
+  outlined(c, `${d.ko} (${d.name})${owned ? `  Lv ${lv}/${MAX_LEVEL}` : ''}`, ix, L.info.y + 15, 15, d.color, L.info.w - 12);
+  outlined(c, d.trait, ix, L.info.y + 33, 12, '#fff', L.info.w - 12);
+  const removable = app.slot === 'weapon2' || app.slot === 'aura' || app.slot === 'wall';
+  const hint = !owned ? '파츠 상자에서 획득' : s[app.slot] === app.pick ? (removable ? `${slotLabel}에 장착 중 · 다시 누르면 해제` : `${slotLabel}에 장착 중`) : `카드를 누르면 ${slotLabel}에 장착`;
+  outlined(c, `${CATEGORY_KO[categoryOf(app.pick)]} · ${hint}`, ix, L.info.y + 49, 11, '#b9aed8', L.info.w - 12);
 
-  const max = lv >= MAX_LEVEL;
+  const top = lv >= MAX_LEVEL;
   const cost = upgradeCost(lv);
-  ui.button(c, 'up-scrap', L.upScrap, max ? '최대 레벨' : '강화', () => app.upgrade('scrap'), { size: 15, sub: max ? undefined : `조각 ${cost.scrap}`, disabled: !owned || max || s.scrap < cost.scrap, fill: '#2f8a6a' });
-  ui.button(c, 'up-coins', L.upCoins, max ? '최대 레벨' : '강화', () => app.upgrade('coins'), { size: 15, sub: max ? undefined : `코인 ${cost.coins}`, disabled: !owned || max || s.coins < cost.coins, fill: '#2f8a6a' });
+  ui.button(c, 'up-scrap', L.upScrap, top ? '최대 레벨' : '강화', () => app.upgrade('scrap'), { size: 14, sub: top ? undefined : `조각 ${cost.scrap}`, disabled: !owned || top || s.scrap < cost.scrap, fill: '#2f8a6a' });
+  ui.button(c, 'up-coins', L.upCoins, top ? '최대 레벨' : '강화', () => app.upgrade('coins'), { size: 14, sub: top ? undefined : `코인 ${cost.coins}`, disabled: !owned || top || s.coins < cost.coins, fill: '#2f8a6a' });
   const free = !s.firstBox && s.wins > 0;
-  ui.button(c, 'box', L.box, '파츠 상자', () => app.openBox(), { size: 17, sub: free ? '첫 상자 무료!' : `코인 ${BOX_COST}`, disabled: !canOpenBox(s), fill: '#b8476f' });
+  ui.button(c, 'box', L.box, '파츠 상자', () => app.openBox(), { size: 16, sub: free ? '첫 상자 무료!' : `코인 ${BOX_COST}`, disabled: !canOpenBox(s), fill: '#b8476f' });
   ui.button(c, 'back', L.back, '전투', () => app.closeForge(), { size: 18, fill: '#d0662c' });
 }
 
@@ -192,8 +253,8 @@ export function drawModal(c: C, v: View, ui: Ui, app: App, t: number): void {
       c.beginPath(); c.moveTo(0, 0); c.arc(0, 0, 56, a, a + 0.28); c.closePath(); c.fillStyle = '#ffd23f33'; c.fill();
     }
     c.restore();
-    drawPartIcon(c, id, cx, y + 92, 38);
-    outlined(c, d.ko, cx, y + 143, 20, d.color, w);
+    drawPartIcon(c, id, cx, y + 92, 36);
+    outlined(c, `${d.ko} · ${CATEGORY_KO[categoryOf(id)]}`, cx, y + 143, 18, d.color, w);
     outlined(c, duplicate ? `조각 +${scrap} (강화에 사용)` : d.trait, cx, y + 168, 13, '#fff', w);
     if (!duplicate) ui.button(c, 'equip-fight', main, '장착하고 전투!', () => app.equipAndFight(id), { size: 20, fill: '#d0662c' }, 1);
     else ui.button(c, 'box-ok', main, '확인', () => app.closeModal(), { size: 20, fill: '#d0662c' }, 1);

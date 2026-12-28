@@ -1,8 +1,7 @@
-/** particles, debris, shockwaves, impact bursts, floating damage, trails, hit stop and screen shake (render only) */
+/** particles, debris, shockwaves, impact bursts, beams, floating damage, trails, hit stop and screen shake (render only) */
 import { BASES } from '../sim/data';
-import { BOMB_R, SHOCK_R } from '../sim/physics';
 import type { SimEvent, SimState } from '../sim/types';
-import { INK, circle, ink, poly, star } from './balls';
+import { INK, circle, ink, poly, star } from './shapes';
 
 type C = CanvasRenderingContext2D;
 export const MAX_PARTICLES = 240;
@@ -12,13 +11,14 @@ interface Particle { x: number; y: number; vx: number; vy: number; life: number;
 interface Ring { x: number; y: number; r: number; life: number; max: number; color: string }
 interface Burst { x: number; y: number; size: number; life: number; rot: number; color: string; word: string }
 interface Text { x: number; y: number; life: number; value: string; color: string; size: number }
+interface Line { x: number; y: number; x2: number; y2: number; life: number; width: number; color: string; jagged: boolean }
 
 export class Fx {
   particles: Particle[] = [];
   rings: Ring[] = [];
   bursts: Burst[] = [];
   texts: Text[] = [];
-  bolts: { x: number; y: number; life: number }[] = [];
+  lines: Line[] = [];
   trails: { x: number; y: number }[][] = [[], []];
   flash = [0, 0];
   squash = [0, 0];
@@ -27,7 +27,7 @@ export class Fx {
   hitstop = 0;
 
   reset(): void {
-    this.particles = []; this.rings = []; this.bursts = []; this.texts = []; this.bolts = [];
+    this.particles = []; this.rings = []; this.bursts = []; this.texts = []; this.lines = [];
     this.trails = [[], []]; this.flash = [0, 0]; this.squash = [0, 0]; this.shake = 0; this.hitstop = 0;
   }
 
@@ -47,16 +47,21 @@ export class Fx {
     this.texts.push({ x: x + (Math.random() - 0.5) * 30, y: y - 34, life: 0.9, value, color, size });
   }
 
+  private line(x: number, y: number, x2: number, y2: number, width: number, color: string, jagged: boolean): void {
+    if (this.lines.length < 24) this.lines.push({ x, y, x2, y2, life: 0.2, width, color, jagged });
+  }
+
   consume(events: SimEvent[], s: SimState): void {
     for (const e of events) {
       const base = BASES[s.loadouts[e.team].base];
+      const x2 = e.x2 ?? e.x, y2 = e.y2 ?? e.y;
       switch (e.type) {
         case 'collide': {
-          const big = e.amount > 500;
-          this.bursts.push({ x: e.x, y: e.y, size: Math.min(95, 34 + e.amount * 0.08), life: 0.22, rot: Math.random() * 3, color: '#ffd23f', word: big ? '쾅!' : '' });
+          const big = e.amount > 600;
+          this.bursts.push({ x: e.x, y: e.y, size: Math.min(95, 34 + e.amount * 0.07), life: 0.22, rot: Math.random() * 3, color: '#ffd23f', word: big ? '쾅!' : '' });
           this.rings.push({ x: e.x, y: e.y, r: 70, life: 0.25, max: 0.25, color: '#ffffff' });
           this.spray(e.x, e.y, 12, 420, '#ffe27a', 'spark', 5);
-          this.shake = Math.max(this.shake, Math.min(12, e.amount / 60));
+          this.shake = Math.max(this.shake, Math.min(12, e.amount / 70));
           this.squash = [1, 1];
           this.stop(big ? 3 : 2);
           break;
@@ -75,21 +80,31 @@ export class Fx {
         case 'heal': if (e.amount >= 1) this.number(e.x, e.y - 14, `+${Math.round(e.amount)}`, '#ff8fc4', 22); break;
         case 'wall': this.spray(e.x, e.y, 5, 220, base.light, 'spark', 4); this.shake = Math.max(this.shake, 1.5); break;
         case 'explode':
-          this.bursts.push({ x: e.x, y: e.y, size: BOMB_R * 0.9, life: 0.34, rot: Math.random(), color: '#ff5d3a', word: '펑!' });
-          this.rings.push({ x: e.x, y: e.y, r: BOMB_R, life: 0.4, max: 0.4, color: '#ffd23f' });
-          this.spray(e.x, e.y, 30, 520, '#ff9a4d', 'chip', 11);
-          this.spray(e.x, e.y, 14, 200, '#8a7ca8', 'dot', 15);
-          this.shake = 14; this.stop(3);
+          this.bursts.push({ x: e.x, y: e.y, size: e.amount * 0.85, life: 0.34, rot: Math.random(), color: '#ff5d3a', word: e.amount >= 100 ? '펑!' : '' });
+          this.rings.push({ x: e.x, y: e.y, r: e.amount, life: 0.4, max: 0.4, color: '#ffd23f' });
+          this.spray(e.x, e.y, 22, 480, '#ff9a4d', 'chip', 10);
+          this.spray(e.x, e.y, 10, 200, '#8a7ca8', 'dot', 13);
+          this.shake = Math.max(this.shake, 12); this.stop(2);
           break;
         case 'pulse':
-          this.rings.push({ x: e.x, y: e.y, r: SHOCK_R + 40, life: 0.3, max: 0.3, color: '#7ef7ff' });
-          this.bolts.push({ x: e.x, y: e.y, life: 0.2 });
+          this.rings.push({ x: e.x, y: e.y, r: e.amount + 40, life: 0.3, max: 0.3, color: e.color ?? '#7ef7ff' });
+          for (let i = 0; i < 6; i++) {
+            const a = (i * Math.PI) / 3 + Math.random() * 0.5;
+            this.line(e.x, e.y, e.x + Math.cos(a) * (e.amount + 30), e.y + Math.sin(a) * (e.amount + 30), 4, e.color ?? '#c8fbff', true);
+          }
           break;
-        case 'shot': this.spray(e.x, e.y, 5, 180, '#ffd23f', 'spark', 5); break;
-        case 'shards': this.spray(e.x, e.y, 8, 260, '#bff3ff', 'chip', 7); break;
-        case 'zone': this.spray(e.x, e.y, 6, 140, '#e6e1f5', 'dot', 7); break;
-        case 'web': this.number(e.x, e.y, '감속!', '#e6e1f5', 22); break;
+        case 'beam': this.line(e.x, e.y, x2, y2, e.amount + 5, e.color ?? '#ff3df0', false); this.shake = Math.max(this.shake, 4); break;
+        case 'arc': this.line(e.x, e.y, x2, y2, 5, '#f7ff5c', true); break;
+        case 'yank': this.line(e.x, e.y, x2, y2, 4, '#ff5a5a', true); this.number(e.x, e.y, '끌림!', '#ff9a9a', 20); break;
+        case 'shot': this.spray(e.x, e.y, 5, 180, e.color ?? '#ffd23f', 'spark', 5); break;
+        case 'zone': this.spray(e.x, e.y, 6, 140, e.color ?? '#e6e1f5', 'dot', 7); break;
+        case 'slow': this.number(e.x, e.y, '감속!', '#e6e1f5', 22); break;
         case 'split': this.spray(e.x, e.y, 18, 300, '#d48bff', 'dot', 10); this.number(e.x, e.y, '분열!', '#d48bff', 28); break;
+        case 'shield': this.rings.push({ x: e.x, y: e.y, r: 80, life: 0.3, max: 0.3, color: '#7ab8ff' }); break;
+        case 'block': this.spray(e.x, e.y, 6, 260, '#cfe4ff', 'spark', 5); break;
+        case 'dodge': this.number(e.x, e.y, '회피!', '#c9a8ff', 24); break;
+        case 'boost': this.spray(e.x, e.y, 14, 380, '#ff9f1c', 'spark', 6); this.number(e.x, e.y, '가속!', '#ffb347', 22); break;
+        case 'gold': this.spray(e.x, e.y, 8, 240, '#ffcf33', 'dot', 7); this.number(e.x, e.y, '+1 코인', '#ffe27a', 20); break;
         case 'charge': this.number(e.x, e.y - 30, `차지 x${(1 + e.amount).toFixed(1)}`, '#ffd23f', 26); this.shake = Math.max(this.shake, 8); break;
         case 'ko':
           this.bursts.push({ x: e.x, y: e.y, size: 130, life: 0.5, rot: 0.2, color: '#ffd23f', word: 'K.O!' });
@@ -110,10 +125,10 @@ export class Fx {
   update(dt: number): void {
     for (const p of this.particles) { p.life -= dt; p.x += p.vx * dt; p.y += p.vy * dt; p.vx *= 0.93; p.vy = p.vy * 0.93 + (p.shape === 'chip' ? 14 : 0); p.rot += dt * 9; }
     this.particles = this.particles.filter((p) => p.life > 0);
-    for (const list of [this.rings, this.bursts, this.texts, this.bolts]) for (const x of list) x.life -= dt;
+    for (const list of [this.rings, this.bursts, this.texts, this.lines]) for (const x of list) x.life -= dt;
     this.rings = this.rings.filter((x) => x.life > 0);
     this.bursts = this.bursts.filter((x) => x.life > 0);
-    this.bolts = this.bolts.filter((x) => x.life > 0);
+    this.lines = this.lines.filter((x) => x.life > 0);
     for (const t of this.texts) t.y -= 46 * dt;
     this.texts = this.texts.filter((x) => x.life > 0);
     this.flash = this.flash.map((f) => Math.max(0, f - dt * 6));
@@ -141,16 +156,14 @@ export class Fx {
       c.lineWidth = 9 * (1 - k) + 1; c.strokeStyle = r.color; c.stroke();
     }
     c.globalAlpha = 1;
-    for (const b of this.bolts) {
-      for (let i = 0; i < 6; i++) {
-        const a = (i * Math.PI) / 3 + b.life * 20;
-        c.beginPath(); c.moveTo(b.x, b.y);
-        for (let k = 1; k <= 4; k++) {
-          const d = (SHOCK_R + 30) * (k / 4), j = (Math.random() - 0.5) * 0.45;
-          c.lineTo(b.x + Math.cos(a + j) * d, b.y + Math.sin(a + j) * d);
-        }
-        c.lineWidth = 9; c.strokeStyle = INK; c.stroke(); c.lineWidth = 4; c.strokeStyle = '#c8fbff'; c.stroke();
-      }
+    for (const l of this.lines) {
+      c.beginPath(); c.moveTo(l.x, l.y);
+      if (l.jagged) for (let k = 1; k < 5; k++) c.lineTo(l.x + (l.x2 - l.x) * (k / 5) + (Math.random() - 0.5) * 34, l.y + (l.y2 - l.y) * (k / 5) + (Math.random() - 0.5) * 34);
+      c.lineTo(l.x2, l.y2);
+      c.lineCap = 'round';
+      c.lineWidth = l.width + 5; c.strokeStyle = INK; c.stroke();
+      c.lineWidth = l.width; c.strokeStyle = l.color; c.stroke();
+      c.lineWidth = Math.max(1, l.width * 0.3); c.strokeStyle = '#ffffff'; c.stroke();
     }
     for (const b of this.bursts) {
       const k = Math.min(1, b.life * 8);

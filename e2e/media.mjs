@@ -16,7 +16,7 @@ await page.waitForFunction(() => window.__bf);
 
 for (const [name, W, H] of [['ball-forge.webp', 480, 480], ['ball-forge-wide.webp', 1200, 675]]) {
   const url = await page.evaluate(async ([W, H]) => {
-    const B = await import('/src/game/render/balls.ts');
+    const B = { ...(await import('/src/game/render/shapes.ts')), ...(await import('/src/game/render/balls.ts')), ...(await import('/src/game/render/weaponArt.ts')), ...(await import('/src/game/render/auraArt.ts')), ...(await import('/src/game/render/wallArt.ts')) };
     const F = await import('/src/game/render/fx.ts');
     const A = await import('/src/game/render/arena.ts');
     const cv = document.createElement('canvas');
@@ -34,20 +34,27 @@ for (const [name, W, H] of [['ball-forge.webp', 480, 480], ['ball-forge-wide.web
     c.save();
     c.translate(W / 2, H * 0.57);
     c.scale(s, s);
-    for (const [x, y, dir, color] of [[-140, 50, -0.35, '#ff6a3d'], [140, -30, Math.PI - 0.35, '#62dcf0']]) {
+    for (const [x, y, dir, color] of [[-132, 54, -0.35, '#ff6a3d'], [136, -24, Math.PI - 0.35, '#62dcf0']]) {
       for (let i = 8; i > 0; i--) {
         c.globalAlpha = 0.45 * (1 - i / 9);
-        B.circle(c, x - Math.cos(dir) * i * 20, y - Math.sin(dir) * i * 20, 74 - i * 5);
+        B.circle(c, x - Math.cos(dir) * i * 22, y - Math.sin(dir) * i * 22, 88 - i * 6);
         c.fillStyle = color; c.fill();
       }
     }
     c.globalAlpha = 1;
     B.star(c, 4, 6, 13, 122, 58, 0.2); B.ink(c, '#ffd23f', 7);
     B.star(c, 4, 6, 10, 74, 36, 0.6); c.fillStyle = '#fff7d6'; c.fill();
-    B.drawBall(c, -112, 40, 74, { base: 'heavy', look: -0.35 });
-    B.drawWeapon(c, 'blade', -112, 40, 74, -0.55);
-    B.drawBall(c, 114, -22, 68, { base: 'glass', look: Math.PI - 0.35, hurt: 0.7 });
-    B.drawWeapon(c, 'spike', 114, -22, 68, 0.2);
+    // two big fighters, each with two weapons and a body part
+    const st = { shield: 10, hp: 0.4, calm: 6, dir: -0.35 };
+    const fighter = (x, y, r, look, base, aura, weapons, hurt) => {
+      B.drawAura(c, aura, x, y, r, 1.2, 'under', st, false);
+      B.drawBall(c, x, y, r, { base, look, hurt });
+      B.drawAura(c, aura, x, y, r, 1.2, 'over', st, false);
+      weapons.forEach(([id, angle], slot) => B.drawWeapon(c, id, x, y, r, { angle, timer: 0.45, slot }));
+    };
+    fighter(-112, 46, 86, -0.35, 'heavy', 'shield', [['blade', -0.6], ['axe', 2.75]], 0);
+    fighter(116, -20, 80, Math.PI - 0.35, 'glass', 'flamecloak', [['lance', 2.7], ['turret', -0.9]], 0.7);
+    B.drawWallIcon(c, 'lightning', -200, -92, 30);
     let seed = 5;
     const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
     for (let i = 0; i < 16; i++) {

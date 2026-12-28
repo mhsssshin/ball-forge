@@ -1,18 +1,40 @@
 import type { Rng } from './rng';
 
 export type BaseId = 'heavy' | 'speed' | 'iron' | 'glass' | 'vamp';
-export type WeaponId = 'blade' | 'axe' | 'spike' | 'turret' | 'shock' | 'bomb';
-export type GimmickId = 'shards' | 'venom' | 'charge' | 'web' | 'split';
-export type PartId = BaseId | WeaponId | GimmickId;
+export type WeaponId =
+  | 'blade' | 'axe' | 'spike' | 'turret' | 'shock' | 'bomb' | 'lance' | 'chakram' | 'hammer' | 'laser'
+  | 'boomerang' | 'saw' | 'dagger' | 'frostorb' | 'fireball' | 'harpoon' | 'scythe' | 'drill' | 'shuriken' | 'plasma';
+export type AuraId =
+  | 'shield' | 'thorns' | 'vampaura' | 'flamecloak' | 'icemantle' | 'coil' | 'regen' | 'magnet' | 'gravity' | 'booster'
+  | 'toxic' | 'mirror' | 'shadow' | 'stone' | 'gold' | 'reactive' | 'chargering' | 'resonance' | 'berserk' | 'sanctuary';
+export type WallId =
+  | 'shards' | 'venom' | 'charge' | 'web' | 'split' | 'firetrail' | 'frostwall' | 'lightning' | 'turretwall' | 'bounceboost'
+  | 'healbounce' | 'shieldbounce' | 'shockwave' | 'boomerangwall' | 'magnetwall' | 'bombwall' | 'gravitywell' | 'goldwall' | 'meteors' | 'lasersweep';
+export type PartId = BaseId | WeaponId | AuraId | WallId;
 export type Team = 0 | 1;
+/** the five equip positions of the forge */
+export type SlotId = 'base' | 'wall' | 'aura' | 'weapon1' | 'weapon2';
 
 export interface Loadout {
   base: BaseId;
-  weapon: WeaponId;
-  gimmick: GimmickId | null;
-  levels: { base: number; weapon: number; gimmick: number };
+  weapon1: WeaponId;
+  weapon2: WeaponId | null;
+  aura: AuraId | null;
+  wall: WallId | null;
+  levels: Record<SlotId, number>;
   hpScale: number;
   dmgScale: number;
+}
+
+/** runtime state of one weapon slot */
+export interface WeaponState {
+  angle: number;
+  /** re-hit cooldown */
+  cd: number;
+  /** fire / swing clock */
+  timer: number;
+  stacks: number;
+  bumps: number;
 }
 
 export interface BallEntity {
@@ -21,41 +43,61 @@ export interface BallEntity {
   x: number; y: number; vx: number; vy: number;
   r: number; mass: number;
   hp: number; maxHp: number;
-  angle: number;
-  /** weapon re-hit / fire cooldown in seconds */
-  weaponCd: number;
-  timer: number;
+  shield: number;
+  slots: [WeaponState, WeaponState];
+  auraT: number;
+  auraCd: number;
   contactCd: number;
-  stacks: number;
-  bumps: number;
-  poisonT: number; poisonDps: number; poisonTick: number;
-  slowT: number;
   wallCd: number;
-  /** seconds since the last body contact with the enemy (charge gimmick) */
+  poisonT: number; poisonDps: number;
+  burnT: number; burnDps: number;
+  dotTick: number;
+  slowT: number;
+  boostT: number;
+  /** stored wall-charge stacks, spent by the next direct hit */
+  charge: number;
+  /** seconds since the last body contact with the enemy */
   calm: number;
-  splitUsed: boolean;
+  /** remaining lifetime of a decoy */
+  life: number;
 }
 
 export interface Projectile {
-  team: Team; kind: 'bullet' | 'shard';
+  team: Team;
+  /** the weapon or wall part that made it; picks the look */
+  kind: WeaponId | WallId;
   x: number; y: number; vx: number; vy: number;
-  r: number; dmg: number; life: number;
+  r: number; dmg: number; life: number; age: number;
+  /** flies on through the target (hits once) */
+  pierce: boolean;
+  spent: boolean;
+  /** remaining wall bounces */
+  bounce: number;
+  /** age at which it turns straight back, 0 = never */
+  turnAt: number;
 }
 
 export interface Zone {
-  team: Team; kind: 'venom' | 'web';
+  team: Team;
+  kind: WallId;
   x: number; y: number; r: number; life: number; maxLife: number; tick: number;
+  /** seconds before it goes live */
+  fuse: number;
+  angle: number;
 }
 
 export type SimEventType =
-  | 'collide' | 'hit' | 'dot' | 'wall' | 'explode' | 'pulse' | 'shot' | 'shards' | 'zone'
-  | 'web' | 'split' | 'charge' | 'heal' | 'ko' | 'launch' | 'roundEnd' | 'matchEnd';
+  | 'collide' | 'hit' | 'dot' | 'wall' | 'explode' | 'pulse' | 'shot' | 'beam' | 'arc' | 'zone' | 'yank'
+  | 'split' | 'charge' | 'heal' | 'shield' | 'block' | 'dodge' | 'slow' | 'boost' | 'gold' | 'ko' | 'launch' | 'roundEnd' | 'matchEnd';
 
 export interface SimEvent {
   type: SimEventType;
   x: number; y: number;
   team: Team;
   amount: number;
+  /** end point of beams and arcs */
+  x2?: number; y2?: number;
+  color?: string;
 }
 
 export interface SimState {
@@ -66,6 +108,8 @@ export interface SimState {
   projectiles: Projectile[];
   zones: Zone[];
   events: SimEvent[];
+  /** coins sparked by the gold wall */
+  sparks: [number, number];
 }
 
 export type Phase = 'aim' | 'clash' | 'roundEnd' | 'matchEnd';
@@ -78,15 +122,19 @@ export interface MatchState {
   roundsToWin: number;
   wins: [number, number];
   winner: Team | null;
+  /** player's gold-wall coins over all rounds */
+  sparks: number;
 }
 
 export interface SaveData {
-  v: 1;
+  v: 2;
   coins: number;
   scrap: number;
   base: BaseId;
-  weapon: WeaponId;
-  gimmick: GimmickId | null;
+  weapon1: WeaponId;
+  weapon2: WeaponId | null;
+  aura: AuraId | null;
+  wall: WallId | null;
   owned: PartId[];
   levels: Partial<Record<PartId, number>>;
   /** highest unlocked champion stage, 1..10 */
