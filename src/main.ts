@@ -11,12 +11,13 @@ import { Ui } from './game/render/ui';
 import { categoryOf, champion, partDef } from './game/sim/data';
 import { ghostLoadout, pickGhost, type Ghost } from './game/sim/ghost';
 import { AIM_TICKS, createMatch, launch, stepMatch } from './game/sim/match';
-import { applyMatchResult, applyPvpResult, claimOffline, computeOffline, equip, openBox, playerLoadout, slotFor, unequip, upgrade } from './game/sim/meta';
+import { applyMatchResult, applyPvpResult, claimOffline, equip,openBox, playerLoadout, slotFor, unequip, upgrade } from './game/sim/meta';
 import { ARENA, hashSim } from './game/sim/physics';
 import { makeRng } from './game/sim/rng';
 import type { MatchState, PartId, SimEvent, SlotId } from './game/sim/types';
 import { platform } from './platform/crazygames';
 import { createGhostService } from './platform/ghosts';
+import { runOffline } from './platform/offline';
 import { loadSave, writeSave } from './platform/storage';
 
 /** cards that scroll past before the reel stops */
@@ -48,6 +49,10 @@ let banner = { text: '', t: 0 };
 let clock = 0;
 let matchSeed = (save.seed + save.wins * 31 + save.losses * 17) >>> 0;
 let paused = false;
+/** true until the offline defence is settled: lastSeen must survive until then */
+let holdLastSeen = true;
+let checkingOffline = false;
+let claiming = false;
 const aiming = { on: false };
 /** a press inside the part list: it becomes a tap on release unless the finger moved */
 const drag = { on: false, moved: false, x: 0, y: 0, from: 0 };
@@ -63,7 +68,7 @@ function showEquipped(): void {
 
 const persist = (): void => {
   // an uncollected defence report keeps the old timestamp
-  if (!save.pending) save.lastSeen = Date.now();
+  if (!save.pending && !holdLastSeen) save.lastSeen = Date.now();
   writeSave(save);
   ghosts.sync(save);
 };
@@ -234,6 +239,7 @@ const app: App = {
     if (m?.kind !== 'offline') return;
     const give = (x2: boolean): void => {
       // already collected, e.g. the report came back while an ad was playing
+      claiming = false;
       if (!save.pending) return;
       claimOffline(save, m.report, Date.now(), x2);
       persist();
@@ -243,6 +249,7 @@ const app: App = {
     // without an ad SDK the doubled claim is a free trial
     if (!double || !platform.adsAvailable) return give(double);
     app.modal = null;
+    claiming = true;
     void platform.rewarded(() => { paused = true; setMuted(true); }).then((ok) => { paused = false; setMuted(save.muted); give(ok); });
   },
   doubleCoins() {
@@ -269,14 +276,24 @@ nickBox.querySelector('form')!.addEventListener('submit', (e) => {
 });
 document.getElementById('nick-cancel')!.addEventListener('click', () => { nickBox.hidden = true; });
 
-function offlineCheck(): void {
-  const report = computeOffline(save, Date.now(), ghosts.pool());
-  if (report) {
+/** opens a waiting report as soon as nothing else is on screen */
+function showReport(): void {
+  if (save.pending && !app.modal && !claiming && !aiming.on) app.modal = { kind: 'offline', report: save.pending };
+}
+
+async function offlineCheck(): Promise<void> {
+  if (checkingOffline) return;
+  checkingOffline = holdLastSeen = true;
+  try {
+    const report = await runOffline(save, Date.now(), ghosts.pool());
     // stored before it is shown: a reload brings back the same report
-    save.pending = report;
-    app.modal = { kind: 'offline', report };
+    if (report) save.pending = report;
+  } catch (e) {
+    console.error('[ball-forge] offline check failed', e);
   }
+  checkingOffline = holdLastSeen = false;
   persist();
+  showReport();
 }
 
 /** turns the slot machine: a tick per card, the lock, then the automatic start */
@@ -405,6 +422,7 @@ function frame(now: number): void {
   if (fx.hitstop <= 0) fx.update(dt);
   banner.t = Math.max(0, banner.t - dt);
   spin(dt);
+  showReport();
   if (endTimer >= 0 && screen === 'battle') {
     endTimer -= dt;
     if (endTimer < 0 && resultModal) {
@@ -493,7 +511,7 @@ window.addEventListener('keydown', (e) => {
 window.addEventListener('resize', resize);
 document.addEventListener('visibilitychange', () => {
   if (document.hidden) persist();
-  else if (!app.modal) offlineCheck();
+  else if (!app.modal) void offlineCheck();
 });
 window.addEventListener('pagehide', persist);
 
@@ -502,6 +520,8 @@ function loadingBar(): { set(v: number): void; done: Promise<void> } {
   const fill = document.getElementById('fill')!;
   let target = 0, shown = 0;
   const done = new Promise<void>((ok) => {
+    // requestAnimationFrame can be throttled or stopped (hidden tab, off-screen iframe, power saving)
+    setTimeout(() => { fill.style.transform = 'scaleX(1)'; ok(); }, 800);
     const step = (): void => {
       shown = Math.min(target, shown + 0.035);
       fill.style.transform = `scaleX(${shown})`;
@@ -512,22 +532,38 @@ function loadingBar(): { set(v: number): void; done: Promise<void> } {
   return { set: (v) => { target = v; }, done };
 }
 
+/** index.html owns the recovery panel so that it also works when this bundle does not load */
+const recovery = window as unknown as { __bfFail?: () => void; __bfOk?: () => void };
+
 async function boot(): Promise<void> {
-  const bar = loadingBar();
-  bar.set(0.3);
-  await platform.init();
-  platform.loadingStart();
-  bar.set(0.7);
-  resize();
-  setMuted(save.muted);
-  reset(demoMatch());
-  offlineCheck();
-  render();
-  bar.set(1);
-  await bar.done;
-  document.getElementById('load')?.remove();
+  let broken = false;
+  const failed = (name: string, e: unknown): void => { console.error(`[ball-forge] boot ${name} failed`, e); };
+  const step = (name: string, f: () => void): void => { try { f(); } catch (e) { broken = true; failed(name, e); } };
+  try {
+    const bar = loadingBar();
+    bar.set(0.3);
+    // an SDK that never answers must not hold the game
+    try { await Promise.race([platform.init(), new Promise<void>((ok) => setTimeout(ok, 5000))]); } catch (e) { failed('platform', e); }
+    platform.loadingStart();
+    bar.set(0.7);
+    step('resize', resize);
+    step('sound', () => setMuted(save.muted));
+    step('match', () => reset(demoMatch()));
+    step('render', render);
+    bar.set(1);
+    await bar.done;
+  } catch (e) {
+    broken = true;
+    failed('loading', e);
+  } finally {
+    document.getElementById('load')?.remove();
+    if (broken) recovery.__bfFail?.();
+    else recovery.__bfOk?.();
+  }
   platform.loadingStop();
   requestAnimationFrame(frame);
+  // after the first frame, in slices: the report never delays the start
+  setTimeout(() => void offlineCheck(), 0);
   // never awaited: the built-in ghosts cover a slow or missing server
   void ghosts.refresh();
 

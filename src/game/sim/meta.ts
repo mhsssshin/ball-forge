@@ -209,6 +209,17 @@ export function applyPvpResult(s: SaveData, foe: Ghost, won: boolean, sparks = 0
  * The save is not changed here; claimOffline applies it.
  */
 export function computeOffline(s: SaveData, now: number, pool: readonly Ghost[] = SEED_GHOSTS): OfflineReport | null {
+  const sim = offlineSim(s, now, pool);
+  let step = sim.next();
+  while (!step.done) step = sim.next();
+  return step.value;
+}
+
+/**
+ * computeOffline one battle at a time, so the browser can breathe in between.
+ * Passing true to next() ends early: the report then covers the battles played so far.
+ */
+export function* offlineSim(s: SaveData, now: number, pool: readonly Ghost[] = SEED_GHOSTS): Generator<void, OfflineReport | null, boolean | undefined> {
   if (s.pending) return s.pending;
   const away = now - s.lastSeen;
   if (!s.onboarded || s.lastSeen <= 0 || !(away >= OFFLINE_MIN_MS)) return null;
@@ -217,27 +228,31 @@ export function computeOffline(s: SaveData, now: number, pool: readonly Ghost[] 
   const r = makeRng((s.seed ^ Math.floor(s.lastSeen / 1000)) >>> 0);
   const mine = playerLoadout(s);
   const met = new Map<string, number>();
-  let rank = s.pvp;
-  let wins = 0;
+  // taken up front: the player may fight while the report is still being worked out
+  const start = s.pvp;
+  let rank = start;
+  let wins = 0, played = 0;
   for (let i = 0; i < battles; i++) {
     const foe = pickGhost(pool, rank.rating, rank.tier, r);
     const won = runMatch(createMatch(mine, ghostLoadout(foe), int(r, 4294967295))).winner === 0;
     if (won) wins++;
     rank = applyBattle(rank, foe.rating, won, K_DEFENSE);
     met.set(foe.nickname, (met.get(foe.nickname) ?? 0) + 1);
+    played++;
+    if (yield) break;
   }
-  const losses = battles - wins;
-  const swing = Math.max(-DEFENSE_SWING_CAP, Math.min(DEFENSE_SWING_CAP, rank.rating - s.pvp.rating));
-  const ratingAfter = clampRating(s.pvp.rating + swing);
-  const bonus = tierDef(s.pvp.tier).bonus;
+  const losses = played - wins;
+  const swing = Math.max(-DEFENSE_SWING_CAP, Math.min(DEFENSE_SWING_CAP, rank.rating - start.rating));
+  const ratingAfter = clampRating(start.rating + swing);
+  const bonus = tierDef(start.tier).bonus;
   return {
     minutes: Math.floor(ms / 60000), wins, losses,
     coins: Math.round((wins * 6 + losses * 2) * bonus),
     scrap: Math.round(wins * 0.5 * bonus),
     boxes: Math.floor(ms / (4 * 60 * 60 * 1000)),
-    ratingBefore: s.pvp.rating, ratingAfter,
-    tierBefore: s.pvp.tier,
-    tierAfter: resolveTier(s.pvp.tier, { rating: ratingAfter, wins: s.pvp.wins + wins, losses: s.pvp.losses + losses }),
+    ratingBefore: start.rating, ratingAfter,
+    tierBefore: start.tier,
+    tierAfter: resolveTier(start.tier, { rating: ratingAfter, wins: start.wins + wins, losses: start.losses + losses }),
     rivals: [...met].sort((a, b) => b[1] - a[1]).slice(0, 3).map(([name]) => name),
   };
 }
