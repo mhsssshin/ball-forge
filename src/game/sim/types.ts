@@ -1,3 +1,4 @@
+import type { RankState, TierId } from './rank';
 import type { Rng } from './rng';
 
 export type BaseId = 'heavy' | 'speed' | 'iron' | 'glass' | 'vamp';
@@ -149,4 +150,23 @@ export interface SaveData {
   muted: boolean;
   quick: boolean;
   lastSeen: number;
+  /** ghost PvP ranking */
+  pvp: RankState;
+  /** a defence report that has not been collected yet */
+  pending: OfflineReport | null;
+}
+
+export interface OfflineReport {
+  minutes: number;
+  wins: number;
+  losses: number;
+  coins: number;
+  scrap: number;
+  boxes: number;
+  ratingBefore: number;
+  ratingAfter: number;
+  tierBefore: TierId;
+  tierAfter: TierId;
+  /** the opponents met most often */
+  rivals: string[];
 }

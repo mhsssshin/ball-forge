@@ -1,11 +1,11 @@
-# Architecture — Ball Forge (v0.2)
+# Architecture — Ball Forge (v0.3)
 
 ## 1. 기술 스택
 
 - **TypeScript 5 + Vite 5** (`base: './'`), **HTML5 Canvas 2D**, **Web Audio API**
 - **런타임 의존성 0**
 - **CrazyGames HTML5 SDK v3** 호환 래퍼(`src/platform/crazygames.ts`) + 로컬 스텁 폴백
-- **테스트:** Vitest (`tests/sim/*`) + Playwright (`e2e/smoke.mjs` 4해상도, `e2e/parts.mjs` 60파츠)
+- **테스트:** Vitest (`tests/sim/*`, `tests/platform/*`) + Playwright (`e2e/smoke.mjs` 4해상도, `e2e/fallback.mjs` 서버 장애 4종, `e2e/parts.mjs` 60파츠)
 - **게임 ID:** `ball-forge` · **세이브 키:** `ball_forge_save_v1` (내용 버전 `v: 2`) · **테스트 훅:** `window.__bf`
 
 ## 2. 결정론 `sim` / `render` 분리
@@ -25,8 +25,11 @@ src/
       walls.ts        # 벽 발동, 장판·함정
       physics.ts      # 60Hz 스텝, 벽/공 반사, 해시
       match.ts        # aim -> clash -> roundEnd -> matchEnd
-      meta.ts         # 4슬롯 장착, 세이브 이전, 상자, 강화, 오프라인
+      meta.ts         # 4슬롯 장착, 세이브 이전, 상자, 강화, PvP 보상, 방어 리포트
+      rank.ts         # 6티어 판정, Elo, 다음 티어 게이지
+      ghost.ts        # 고스트 검증, 내장 30명, 가중 매칭
     render/
+      pvpArt.ts       # 티어 배지·게이지, 미니 공, 슬롯머신 릴
       shapes.ts       # 잉크 외곽선 도형
       balls.ts        # 베이스 공
       weaponArt.ts    # 무기 20종 실루엣
@@ -35,8 +38,22 @@ src/
       icons.ts        # 모든 파츠 아이콘
       scene.ts · arena.ts · fx.ts · layout.ts · screens.ts · ui.ts
     audio/sfx.ts
-  platform/           # crazygames.ts, storage.ts
+  platform/           # crazygames.ts, storage.ts, ghosts.ts
+supabase/ball_forge_ghosts.sql
 ```
+
+## 2.1 고스트 저장 (`platform/ghosts.ts`)
+
+- PostgREST를 `fetch`로 직접 호출(SDK 없음). 헤더는 publishable key `apikey` 하나.
+- `localStorage` 키 `ball_forge_ghost_v1`: `playerId`, `nickname`, 올릴 행 `snapshot`, 받아 둔 `pool`.
+- `refresh()` 성공 뒤에만 upsert. 첫 실패에서 세션 전체를 `offline`으로 바꿔 콘솔에는 브라우저의 실패 줄 하나만 남는다.
+- 요청은 2.5초 제한(`AbortController` + race), 부팅은 기다리지 않는다.
+- 내려받은 행은 `sanitizeGhost()`로 검증하고 티어는 다시 계산한다.
+- 시뮬레이션(`sim`)은 네트워크를 모른다. 풀은 인자로 받는다.
+
+## 2.2 세이브 추가 필드
+
+`pvp {rating, wins, losses, tier}`, `pending`(받지 않은 방어 리포트). 내용 버전은 `v: 2` 그대로이고 없으면 기본값을 채운다. `pending`이 있는 동안 `lastSeen`은 갱신하지 않는다.
 
 - `src/game/sim/*` 내부에서는 DOM, Canvas, `Date.now()`, `Math.random()` 금지.
 - 모든 전투는 **시드 기반 60Hz 고정 틱**.
@@ -58,6 +75,6 @@ src/
 
 ## 6. 성능·번들 예산
 
-- 초기 전송 목표 **≤ 1.0 MB gzip** (v0.2 실측 약 35 KB gzip)
+- 초기 전송 목표 **≤ 1.0 MB gzip** (v0.3 실측 JS 41 KB + HTML 1 KB gzip)
 - 콜드 스타트 4G 기준 ≤ 2.0초, 저가 모바일 60fps
 - 파티클 상한 240, 탄환 상한 120, 벽 장판은 팀·종류별 4개

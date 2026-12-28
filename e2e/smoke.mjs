@@ -1,6 +1,7 @@
 // Browser smoke test of the production build: node e2e/smoke.mjs (after npm run build)
 // Plays the first-minute flow by real pointer input at four viewport sizes and fails on any overlap,
 // clipped widget or console error. Screenshots go to e2e/out/.
+// Supabase is always intercepted here: tests must never write to the live table.
 import { mkdirSync } from 'node:fs';
 import { chromium } from 'playwright';
 import { preview } from 'vite';
@@ -16,6 +17,13 @@ const sizes = [[390, 844, true], [844, 390, true], [1280, 720, false], [370, 208
 for (const [w, h, touch] of sizes) {
   const tag = `${w}x${h}`;
   const context = await browser.newContext({ viewport: { width: w, height: h }, hasTouch: touch });
+  const uploads = [];
+  await context.route('https://*.supabase.co/**', (route) => {
+    const req = route.request();
+    if (req.method() === 'POST') uploads.push(JSON.parse(req.postData()));
+    const row = { player_id: '99999999-9999-4999-8999-999999999999', nickname: 'OnlineRival', build_json: { base: 'iron', weapon1: 'axe', weapon2: 'turret', aura: 'shield' }, rating: 1000, wins: 2, losses: 2, tier: 'bronze' };
+    return route.fulfill({ status: req.method() === 'POST' ? 201 : 200, headers: { 'access-control-allow-origin': '*', 'access-control-allow-headers': '*' }, contentType: 'application/json', body: req.method() === 'GET' ? JSON.stringify([row]) : '' });
+  });
   const page = await context.newPage();
   page.on('pageerror', (e) => failures.push(`${tag} pageerror ${e.message}`));
   page.on('console', (m) => { if (m.type() === 'error') failures.push(`${tag} console ${m.text()}`); });
@@ -143,6 +151,49 @@ for (const [w, h, touch] of sizes) {
   await tap('back');
   await check('9-battle');
 
+  // profile and nickname, from the workshop
+  await tap('forge');
+  await tap('profile');
+  await check('9a-profile');
+  const nick = () => page.evaluate(() => window.__bf.pvp.nickname);
+  const first = await nick();
+  await tap('nick-random');
+  if ((await nick()) === first) failures.push(`${tag} random nickname did not change`);
+  await tap('nick-edit');
+  await page.fill('#nick-input', '대장 냥이');
+  await page.keyboard.press('Enter');
+  if ((await nick()) !== '대장 냥이') failures.push(`${tag} nickname not saved`);
+  await tap('profile-close');
+
+  // PvP: the reel spins, locks and starts by itself
+  await tap('pvp');
+  await page.waitForTimeout(500);
+  await check('9b-reel');
+  await page.waitForFunction(() => window.__bf.pvp.locked, null, { timeout: 8000 });
+  const target = await page.evaluate(() => window.__bf.pvp.target);
+  await check('9c-lock');
+  await page.waitForFunction(() => window.__bf.pvp.foe && !window.__bf.modal, null, { timeout: 4000 });
+  const foe = await page.evaluate(() => window.__bf.pvp.foe);
+  if (foe !== target) failures.push(`${tag} fought ${foe}, reel stopped on ${target}`);
+  await page.waitForTimeout(3800);
+  await check('9d-pvp');
+  const locked = await page.evaluate(() => window.__bf.widgets.filter((x) => ['forge', 'pvp', 'prev', 'next', 'mode'].includes(x.id) && x.enabled).map((x) => x.id));
+  if (locked.length) failures.push(`${tag} ${locked} usable during a ghost match`);
+  await page.waitForFunction(() => window.__bf.modal === 'result', null, { timeout: 45000 });
+  await check('9e-pvp-result');
+  const ranked = await page.evaluate(() => window.__bf.save.pvp);
+  if (ranked.wins + ranked.losses !== 1 || ranked.rating === 1000) failures.push(`${tag} ranking not updated ${JSON.stringify(ranked)}`);
+  // skip goes straight to the fight
+  await tap('pvp-again');
+  await tap('pvp-skip');
+  await page.waitForFunction(() => window.__bf.pvp.foe && !window.__bf.modal, null, { timeout: 2000 });
+  await page.waitForFunction(() => window.__bf.modal === 'result', null, { timeout: 45000 });
+  await tap('retry');
+  if (await page.evaluate(() => window.__bf.pvp.foe)) failures.push(`${tag} still in PvP after leaving`);
+  await page.waitForTimeout(1800);
+  const up = uploads.at(-1);
+  if (!up || up.nickname !== '대장 냥이' || up.wins + up.losses !== 2 || !up.build_json?.weapon1) failures.push(`${tag} upload wrong ${JSON.stringify(up)}`);
+
   // offline report after five hours away
   await page.evaluate(() => {
     const k = 'ball_forge_save_v1';
@@ -158,10 +209,16 @@ for (const [w, h, touch] of sizes) {
   await page.reload();
   await page.waitForFunction(() => window.__bf && window.__bf.modal === 'offline', null, { timeout: 8000 });
   await check('10-offline');
-  const before = await page.evaluate(() => window.__bf.save.coins);
-  await tap('claim');
-  const after = await page.evaluate(() => window.__bf.save.coins);
-  if (!(after > before)) failures.push(`${tag} offline claim paid nothing`);
+  const before = await page.evaluate(() => window.__bf.save);
+  const report = before.pending;
+  await page.reload();
+  await page.waitForFunction(() => window.__bf && window.__bf.modal === 'offline', null, { timeout: 8000 });
+  if (JSON.stringify((await page.evaluate(() => window.__bf.save.pending))) !== JSON.stringify(report)) failures.push(`${tag} report changed on reload`);
+  await tap(touch ? 'claim' : 'claim-double');
+  const after = await page.evaluate(() => window.__bf.save);
+  const times = touch ? 1 : 2;
+  if (after.coins - before.coins !== report.coins * times) failures.push(`${tag} offline claim paid ${after.coins - before.coins}, report ${report.coins}x${times}`);
+  if (after.pending || after.pvp.wins !== before.pvp.wins + report.wins) failures.push(`${tag} report not applied`);
   summary.push(`${tag}: first win ${firstSec.toFixed(1)}s after FIGHT, retry ${retry.toFixed(2)}s`);
   await context.close();
 }

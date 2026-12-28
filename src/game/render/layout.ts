@@ -15,7 +15,7 @@ export function computeView(vw: number, vh: number): View {
 
 const r = (x: number, y: number, w: number, h: number): Rect => ({ x, y, w, h });
 
-export interface BattleLayout { arena: Rect; player: Rect; enemy: Rect; forge: Rect; sound: Rect; mode: Rect; prev: Rect; stage: Rect; next: Rect }
+export interface BattleLayout { arena: Rect; player: Rect; enemy: Rect; forge: Rect; pvp: Rect; sound: Rect; mode: Rect; prev: Rect; stage: Rect; next: Rect }
 
 export function battleLayout(v: View): BattleLayout {
   const { W, H } = v;
@@ -30,6 +30,7 @@ export function battleLayout(v: View): BattleLayout {
       enemy: r(rx, 8, side, 112),
       prev: r(8, 130, 44, 48), stage: r(56, 130, side - 96, 48), next: r(side - 36, 130, 44, 48),
       mode: r(8, H - 60, side, 52),
+      pvp: r(rx, H - 182, side, 58),
       forge: r(rx, H - 118, side, 52),
       sound: r(rx, H - 60, side, 52),
     };
@@ -41,13 +42,14 @@ export function battleLayout(v: View): BattleLayout {
     prev: r(8, 82, 48, 48), stage: r(62, 82, W - 124, 48), next: r(W - 56, 82, 48, 48),
     arena: r((W - size) / 2, ay, size, size),
     player: r(8, H - 154, W - 16, 74),
-    mode: r(8, H - 70, 130, 60),
-    forge: r(144, H - 70, W - 214, 60),
+    mode: r(8, H - 70, 96, 60),
+    pvp: r(110, H - 70, 108, 60),
+    forge: r(224, H - 70, W - 294, 60),
     sound: r(W - 64, H - 70, 56, 60),
   };
 }
 
-export interface ForgeLayout { title: Rect; wallet: Rect; preview: Rect; slots: Rect[]; tabs: Rect[]; grid: Rect; cols: number; info: Rect; upScrap: Rect; upCoins: Rect; box: Rect; back: Rect }
+export interface ForgeLayout { title: Rect; profile: Rect; wallet: Rect; preview: Rect; slots: Rect[]; tabs: Rect[]; grid: Rect; cols: number; info: Rect; upScrap: Rect; upCoins: Rect; box: Rect; pvp: Rect; back: Rect }
 
 export const CARD_H = 76;
 export const CARD_GAP = 6;
@@ -63,10 +65,12 @@ export function forgeLayout(v: View): ForgeLayout {
     const left = Math.min(230, Math.round(W * 0.29));
     const x = left + 16, w = W - x - 8;
     return {
-      title: r(8, 8, left, 28),
+      title: r(8, 8, left * 0.42, 30),
+      profile: r(8 + left * 0.42 + 4, 8, left * 0.58 - 4, 30),
       preview: r(8, 42, left, H - 154),
       wallet: r(8, H - 106, left, 42),
-      box: r(8, H - 58, left, 50),
+      box: r(8, H - 58, left * 0.6 - 3, 50),
+      pvp: r(8 + left * 0.6 + 3, H - 58, left * 0.4 - 3, 50),
       slots: row(5, x, 8, w, 62),
       tabs: row(3, x, 76, w, 40),
       grid: r(x, 122, w, H - 252),
@@ -81,7 +85,8 @@ export function forgeLayout(v: View): ForgeLayout {
   const sy = 36 + ph + 6;
   const gy = sy + 62 + 44;
   return {
-    title: r(8, 6, W - 16, 26),
+    title: r(8, 4, W - 186, 30),
+    profile: r(W - 172, 4, 164, 30),
     preview: r(8, 36, W - 16, ph),
     wallet: r(W - 126, 40, 114, 26),
     slots: row(5, 8, sy, W - 16, 62),
@@ -91,8 +96,9 @@ export function forgeLayout(v: View): ForgeLayout {
     info: r(8, H - 170, W - 16, 62),
     upScrap: r(8, H - 102, (W - 22) / 2, 46),
     upCoins: r(14 + (W - 22) / 2, H - 102, (W - 22) / 2, 46),
-    box: r(8, H - 54, W * 0.62, 48),
-    back: r(14 + W * 0.62, H - 54, W - 22 - W * 0.62, 48),
+    box: r(8, H - 54, W * 0.44, 48),
+    pvp: r(14 + W * 0.44, H - 54, W * 0.24, 48),
+    back: r(20 + W * 0.68, H - 54, W * 0.32 - 28, 48),
   };
 }
 
@@ -109,9 +115,9 @@ export function gridCards(L: ForgeLayout, count: number, scroll: number): { card
   };
 }
 
-/** centred dialog used by results, box reveal and the offline report */
-export function modalLayout(v: View): { panel: Rect; buttons: Rect[] } {
-  const w = Math.min(350, v.W - 24), h = 300;
+/** centred dialog used by results, box reveal, matchmaking, profile and the offline report */
+export function modalLayout(v: View, h = 300): { panel: Rect; buttons: Rect[] } {
+  const w = Math.min(350, v.W - 24);
   const x = (v.W - w) / 2, y = (v.H - h) / 2;
   return { panel: r(x, y, w, h), buttons: [r(x + 16, y + h - 124, w - 32, 54), r(x + 16, y + h - 64, (w - 40) / 2, 48), r(x + 24 + (w - 40) / 2, y + h - 64, (w - 40) / 2, 48)] };
 }

@@ -1,6 +1,8 @@
 /** battle HUD, forge (workshop) and the dialogs; reads app state and reports taps through `App` */
 import { AURA_IDS, BASES, BASE_IDS, CHAMPIONS, MAX_LEVEL, WALL_IDS, WEAPON_IDS, categoryOf, champion, partDef, type Category } from '../sim/data';
-import { BOX_COST, canOpenBox, levelOf, playerLoadout, upgradeCost, type BoxResult, type OfflineReport } from '../sim/meta';
+import type { Ghost } from '../sim/ghost';
+import { BOX_COST, canOpenBox, levelOf, playerLoadout, upgradeCost, type BoxResult, type OfflineReport, type PvpReward } from '../sim/meta';
+import { tierDef, tierIndex, type TierId } from '../sim/rank';
 import { maxHpOf } from '../sim/physics';
 import type { Loadout, MatchState, PartId, SaveData, SlotId } from '../sim/types';
 import { IDLE_AURA, drawAura } from './auraArt';
@@ -8,6 +10,7 @@ import { drawBall } from './balls';
 import { outlined } from './fx';
 import { drawPartIcon } from './icons';
 import { battleLayout, forgeLayout, gridCards, modalLayout, type Rect, type View } from './layout';
+import { drawRankGauge, drawReel, drawTierBadge, tierFrame } from './pvpArt';
 import { INK, circle, ink } from './shapes';
 import { box, type Ui } from './ui';
 import { drawWallIcon } from './wallArt';
@@ -15,9 +18,17 @@ import { drawWeapon } from './weaponArt';
 
 type C = CanvasRenderingContext2D;
 export type Modal =
-  | { kind: 'result'; won: boolean; coins: number; unlocked: number | null; doubled: boolean }
+  | { kind: 'result'; won: boolean; coins: number; unlocked: number | null; doubled: boolean; pvp?: PvpReward }
   | { kind: 'box'; result: BoxResult }
-  | { kind: 'offline'; report: OfflineReport };
+  | { kind: 'offline'; report: OfflineReport }
+  /** t: seconds spinning; lock: seconds since it stopped, -1 while spinning */
+  | { kind: 'roulette'; reel: Ghost[]; t: number; lock: number }
+  | { kind: 'profile' };
+
+export const SPIN_SECONDS = 2.6;
+export const AUTO_FIGHT_SECONDS = 1;
+/** fractional reel position: fast at first, easing to a stop on the last card */
+export const reelPos = (length: number, t: number): number => (length - 1) * (1 - (1 - Math.min(1, t / SPIN_SECONDS)) ** 3);
 
 export interface App {
   save: SaveData;
@@ -46,6 +57,15 @@ export interface App {
   equipAndFight(id: PartId): void;
   claimOffline(double: boolean): void;
   doubleCoins(): void;
+  /** the ghost being fought, null in a champion match */
+  foe: Ghost | null;
+  nickname: string;
+  online: boolean;
+  openPvp(): void;
+  startPvp(): void;
+  openProfile(): void;
+  editNickname(): void;
+  rerollNickname(): void;
 }
 
 export const SLOTS: { id: SlotId; label: string }[] = [
@@ -72,9 +92,14 @@ function partRow(c: C, x: number, y: number, w: number, s: number, parts: (PartI
   });
 }
 
-function fighterPanel(c: C, r: Rect, name: string, l: Loadout, hp: number, max: number, wins: number, need: number, color: string): void {
+function fighterPanel(c: C, r: Rect, name: string, l: Loadout, hp: number, max: number, wins: number, need: number, color: string, tier: TierId | null): void {
   box(c, r, '#2c2342');
-  outlined(c, name, r.x + 10, r.y + 16, 16, color, r.w - 20 - (need > 1 ? 40 : 0), 'left');
+  if (tier) {
+    tierFrame(c, r, tier, 2, 3);
+    drawTierBadge(c, tier, r.x + 17, r.y + 16, 11);
+  }
+  const nx = tier ? 32 : 10;
+  outlined(c, name, r.x + nx, r.y + 16, 16, color, r.w - nx - 10 - (need > 1 ? 40 : 0), 'left');
   if (need > 1) for (let i = 0; i < need; i++) { circle(c, r.x + r.w - 14 - i * 14, r.y + 15, 5); ink(c, i < wins ? '#ffd23f' : '#4a3f66', 2); }
   const bar = { x: r.x + 8, y: r.y + 29, w: r.w - 16, h: 17 };
   box(c, bar, INK, 6, 3);
@@ -97,19 +122,37 @@ export function drawBattleHud(c: C, v: View, ui: Ui, app: App): void {
   if (!app.intro) ui.region('arena', L.arena); // during the intro FIGHT! sits on the arena
   ui.region('player', L.player);
   ui.region('enemy', L.enemy);
-  fighterPanel(c, L.player, `나 · ${BASES[pl.base].ko}`, pl, a.hp, maxHpOf(pl), m.wins[0], m.roundsToWin, '#4de1ff');
-  fighterPanel(c, L.enemy, champ.name, el, b.hp, maxHpOf(el), m.wins[1], m.roundsToWin, '#ff4d6a');
-  const locked = m.phase === 'clash' && !app.intro;
-  ui.button(c, 'prev', L.prev, '◀', () => app.stage(-1), { disabled: locked || save.stage <= 1 });
-  ui.button(c, 'next', L.next, '▶', () => app.stage(1), { disabled: locked || save.stage >= save.unlocked });
+  const foe = app.foe;
+  fighterPanel(c, L.player, `나 · ${BASES[pl.base].ko}`, pl, a.hp, maxHpOf(pl), m.wins[0], m.roundsToWin, '#4de1ff', save.pvp.tier);
+  fighterPanel(c, L.enemy, foe ? foe.nickname : champ.name, el, b.hp, maxHpOf(el), m.wins[1], m.roundsToWin, '#ff4d6a', foe?.tier ?? null);
+  // a ghost match cannot be walked away from until it is decided
+  const ranked = !!foe && m.phase !== 'matchEnd';
+  const locked = (m.phase === 'clash' && !app.intro) || ranked;
+  ui.button(c, 'prev', L.prev, '◀', () => app.stage(-1), { disabled: locked || !!foe || save.stage <= 1 });
+  ui.button(c, 'next', L.next, '▶', () => app.stage(1), { disabled: locked || !!foe || save.stage >= save.unlocked });
   ui.region('stage', L.stage);
   box(c, { x: L.stage.x + 2, y: L.stage.y + 2, w: L.stage.w - 4, h: L.stage.h - 6 }, '#43336b');
   const sx = L.stage.x + L.stage.w / 2, sy = L.stage.y + L.stage.h / 2 - 1;
-  if (L.stage.w < 130) { outlined(c, 'STAGE', sx, sy - 8, 12, '#fff', L.stage.w - 8); outlined(c, `${save.stage}/${CHAMPIONS.length}`, sx, sy + 9, 17, '#ffd23f', L.stage.w - 8); }
-  else outlined(c, `STAGE ${save.stage}/${CHAMPIONS.length}`, sx, sy, 18, '#ffd23f', L.stage.w - 10);
-  ui.button(c, 'mode', L.mode, save.quick ? '빠른 1판' : '3선승', () => app.toggleMode(), { size: 16, disabled: locked, fill: '#3f6a9a' });
-  ui.button(c, 'forge', L.forge, '정비소', () => app.openForge(), { size: 20, fill: '#d0662c', sub: canOpenBox(save) ? '상자 열기 가능!' : undefined });
+  const title = foe ? 'PvP 대전' : 'STAGE';
+  const value = foe ? `R ${foe.rating}` : `${save.stage}/${CHAMPIONS.length}`;
+  if (L.stage.w < 130) { outlined(c, title, sx, sy - 8, 12, '#fff', L.stage.w - 8); outlined(c, value, sx, sy + 9, 17, '#ffd23f', L.stage.w - 8); }
+  else outlined(c, `${title} ${value}`, sx, sy, 18, '#ffd23f', L.stage.w - 10);
+  ui.button(c, 'mode', L.mode, save.quick ? '빠른 1판' : '3선승', () => app.toggleMode(), { size: 16, disabled: locked || !!foe, fill: '#3f6a9a' });
+  ui.button(c, 'pvp', L.pvp, 'PvP', () => app.openPvp(), { size: 24, disabled: ranked, fill: '#8a3fc4', sub: `R ${save.pvp.rating}` });
+  ui.button(c, 'forge', L.forge, '정비소', () => app.openForge(), { size: 20, disabled: ranked, fill: '#d0662c', sub: canOpenBox(save) ? '상자 가능!' : undefined });
   ui.button(c, 'sound', L.sound, save.muted ? '소리 꺼짐' : '소리', () => app.toggleMute(), { size: 14 });
+}
+
+/** the player's tier and the way to the next one, shown over the attract fight */
+export function drawTierCard(c: C, ui: Ui, r: Rect, app: App): void {
+  const rank = app.save.pvp;
+  ui.region('tier', r);
+  box(c, r, '#2c2342ee');
+  tierFrame(c, r, rank.tier, 3, 4);
+  drawTierBadge(c, rank.tier, r.x + 26, r.y + r.h / 2, 16);
+  const x = r.x + 50, w = r.w - 60;
+  outlined(c, `${tierDef(rank.tier).name} · ${app.nickname} · R ${rank.rating}`, x, r.y + 18, 13, tierDef(rank.tier).color, w, 'left');
+  drawRankGauge(c, { x, y: r.y + 30, w, h: 18 }, rank);
 }
 
 /** the equipped build, turning, with both weapons and the body part */
@@ -140,9 +183,13 @@ export function drawForge(c: C, v: View, ui: Ui, app: App, t: number): void {
   const L = forgeLayout(v);
   const s = app.save;
   ui.region('title', L.title);
-  outlined(c, '대장간 정비소', L.title.x + L.title.w / 2, L.title.y + L.title.h / 2, 20, '#ffd23f', L.title.w);
+  outlined(c, v.landscape ? '정비소' : '대장간 정비소', L.title.x + L.title.w / 2, L.title.y + L.title.h / 2, 20, '#ffd23f', L.title.w);
+  ui.button(c, 'profile', L.profile, '', () => app.openProfile(), { fill: '#43336b' });
+  drawTierBadge(c, s.pvp.tier, L.profile.x + 17, L.profile.y + 13, 9);
+  outlined(c, app.nickname, L.profile.x + 31, L.profile.y + 13, 12, tierDef(s.pvp.tier).color, L.profile.w - 39, 'left');
   ui.region('preview', L.preview);
   preview(c, L.preview, s, t, v.landscape);
+  tierFrame(c, L.preview, s.pvp.tier, 3, 4);
   // the wallet sits inside the preview in portrait and under it in landscape
   if (v.landscape) ui.region('wallet', L.wallet);
   box(c, L.wallet, '#2c2342');
@@ -215,13 +262,14 @@ export function drawForge(c: C, v: View, ui: Ui, app: App, t: number): void {
   ui.button(c, 'up-coins', L.upCoins, top ? '최대 레벨' : '강화', () => app.upgrade('coins'), { size: 14, sub: top ? undefined : `코인 ${cost.coins}`, disabled: !owned || top || s.coins < cost.coins, fill: '#2f8a6a' });
   const free = !s.firstBox && s.wins > 0;
   ui.button(c, 'box', L.box, '파츠 상자', () => app.openBox(), { size: 16, sub: free ? '첫 상자 무료!' : `코인 ${BOX_COST}`, disabled: !canOpenBox(s), fill: '#b8476f' });
+  ui.button(c, 'pvp', L.pvp, 'PvP', () => app.openPvp(), { size: 18, fill: '#8a3fc4' });
   ui.button(c, 'back', L.back, '전투', () => app.closeForge(), { size: 18, fill: '#d0662c' });
 }
 
 export function drawModal(c: C, v: View, ui: Ui, app: App, t: number): void {
   const m = app.modal;
   if (!m) return;
-  const L = modalLayout(v);
+  const L = modalLayout(v, m.kind === 'offline' ? 372 : (m.kind === 'result' && m.pvp) || m.kind === 'roulette' ? 340 : 300);
   const s = app.save;
   c.fillStyle = '#0b0712bb';
   c.fillRect(0, 0, v.W, v.H);
@@ -229,7 +277,43 @@ export function drawModal(c: C, v: View, ui: Ui, app: App, t: number): void {
   box(c, L.panel, '#3a2c58', 20, 6);
   const cx = L.panel.x + L.panel.w / 2, y = L.panel.y, w = L.panel.w - 24;
   const [main, left, right] = L.buttons;
-  if (m.kind === 'result') {
+  const wide = { x: left.x, y: left.y, w: right.x + right.w - left.x, h: left.h };
+  if (m.kind === 'roulette') {
+    const locked = m.lock >= 0;
+    outlined(c, locked ? 'LOCK!' : '상대 찾는 중…', cx, y + 30, locked ? 32 * (1 + Math.max(0, 0.2 - m.lock)) : 22, locked ? '#ffd23f' : '#fff', w);
+    const win = { x: L.panel.x + 16, y: y + 56, w: L.panel.w - 32, h: 144 };
+    ui.region('reel', win, 1);
+    drawReel(c, win, m.reel, reelPos(m.reel.length, m.t), t, locked);
+    if (locked) ui.button(c, 'pvp-fight', main, '싸우기!', () => app.startPvp(), { size: 24, fill: '#e2452f' }, 1);
+    else {
+      ui.button(c, 'pvp-skip', main, '스킵 (즉시 대전)', () => app.startPvp(), { size: 18, fill: '#8a3fc4' }, 1);
+      ui.button(c, 'pvp-cancel', wide, '취소', () => app.restart(), { size: 15 }, 1);
+    }
+  } else if (m.kind === 'profile') {
+    outlined(c, '내 프로필', cx, y + 28, 22, '#ffd23f', w);
+    drawTierBadge(c, s.pvp.tier, cx, y + 72, 24);
+    outlined(c, app.nickname, cx, y + 112, 20, '#fff', w);
+    outlined(c, `${tierDef(s.pvp.tier).name} · R ${s.pvp.rating} · ${s.pvp.wins}승 ${s.pvp.losses}패`, cx, y + 134, 13, tierDef(s.pvp.tier).color, w);
+    drawRankGauge(c, { x: L.panel.x + 20, y: y + 145, w: L.panel.w - 40, h: 18 }, s.pvp);
+    outlined(c, app.online ? '온라인 고스트 연결됨' : '이 기기에 저장 · 연습 고스트 사용', cx, y + 171, 10, '#b9aed8', w);
+    ui.button(c, 'nick-edit', main, '닉네임 직접 입력', () => app.editNickname(), { size: 18, fill: '#3f6a9a' }, 1);
+    ui.button(c, 'nick-random', left, '랜덤 닉네임', () => app.rerollNickname(), { size: 14 }, 1);
+    ui.button(c, 'profile-close', right, '닫기', () => app.closeModal(), { size: 16 }, 1);
+  } else if (m.kind === 'result' && m.pvp) {
+    const p = m.pvp;
+    outlined(c, m.won ? 'PvP 승리!' : 'PvP 패배…', cx, y + 34, 34, m.won ? '#ffd23f' : '#9fb4ff', w);
+    drawBall(c, cx, y + 89, 26, { base: s.base, hurt: m.won ? 0 : 0.9 });
+    outlined(c, `vs ${app.foe?.nickname ?? ''}  ·  코인 +${m.coins}${m.doubled ? ' (2배)' : ''}`, cx, y + 131, 14, '#ffe9a8', w);
+    outlined(c, `레이팅 ${p.delta >= 0 ? '+' : ''}${p.delta} → ${s.pvp.rating}`, cx, y + 154, 18, p.delta >= 0 ? '#4de1ff' : '#ff9aa8', w);
+    const moved = tierIndex(p.tierAfter) - tierIndex(p.tierBefore);
+    drawTierBadge(c, p.tierAfter, L.panel.x + 34, y + 179, 11);
+    outlined(c, moved > 0 ? `승급! ${tierDef(p.tierAfter).name}` : moved < 0 ? `강등 · ${tierDef(p.tierAfter).name}` : tierDef(p.tierAfter).name, cx, y + 179, 14, tierDef(p.tierAfter).color, w - 60);
+    drawRankGauge(c, { x: L.panel.x + 20, y: y + 192, w: L.panel.w - 40, h: 18 }, s.pvp);
+    ui.button(c, 'pvp-again', main, '다시 PvP', () => app.openPvp(), { size: 21, fill: '#8a3fc4' }, 1);
+    ui.button(c, 'result-forge', left, '정비소', () => app.openForge(), { size: 16 }, 1);
+    if (app.ads && !m.doubled) ui.button(c, 'ad-double', right, '광고: 코인 2배', () => app.doubleCoins(), { size: 14, fill: '#3f6a9a' }, 1);
+    else ui.button(c, 'retry', right, '챔피언 전투', () => app.restart(), { size: 15 }, 1);
+  } else if (m.kind === 'result') {
     outlined(c, m.won ? '승리!' : '패배…', cx, y + 36, 42, m.won ? '#ffd23f' : '#9fb4ff', w);
     const l = playerLoadout(s);
     drawBall(c, cx, y + 102, 30, { base: l.base, hurt: m.won ? 0 : 0.9 });
@@ -262,12 +346,22 @@ export function drawModal(c: C, v: View, ui: Ui, app: App, t: number): void {
     ui.button(c, 'box-close', right, '닫기', () => app.closeModal(), { size: 16 }, 1);
   } else {
     const r = m.report;
-    outlined(c, '방어 아레나 결과', cx, y + 34, 24, '#ffd23f', w);
-    drawBall(c, cx, y + 92, 28, { base: s.base });
-    outlined(c, `${Math.floor(r.minutes / 60)}시간 ${r.minutes % 60}분 동안 방어`, cx, y + 136, 14, '#fff', w);
-    outlined(c, `${r.wins}승 ${r.losses}패`, cx, y + 158, 20, '#4de1ff', w);
-    outlined(c, `코인 +${r.coins}${r.boxes ? ` · 상자 ${r.boxes}개` : ''}`, cx, y + 180, 15, '#ffe9a8', w);
+    const delta = r.ratingAfter - r.ratingBefore;
+    const tier = tierDef(r.tierAfter);
+    outlined(c, 'PvP 방어 리포트', cx, y + 28, 24, '#ffd23f', w);
+    drawBall(c, cx, y + 70, 22, { base: s.base });
+    drawTierBadge(c, r.tierAfter, cx + 56, y + 70, 16);
+    outlined(c, `${Math.floor(r.minutes / 60)}시간 ${r.minutes % 60}분 동안 방어`, cx, y + 108, 13, '#fff', w);
+    outlined(c, `${r.wins}승 ${r.losses}패`, cx, y + 130, 22, '#4de1ff', w);
+    outlined(c, `레이팅 ${delta >= 0 ? '+' : ''}${delta} → ${r.ratingAfter}`, cx, y + 154, 15, delta >= 0 ? '#b9ffd8' : '#ff9aa8', w);
+    outlined(c, `상대: ${r.rivals.join(', ')}`, cx, y + 174, 11, '#b9aed8', w);
+    outlined(c, `코인 +${r.coins} · 조각 +${r.scrap}${r.boxes ? ` · 상자 ${r.boxes}개` : ''}`, cx, y + 195, 15, '#ffe9a8', w);
+    const up = tierIndex(r.tierAfter) > tierIndex(r.tierBefore);
+    const down = tierIndex(r.tierAfter) < tierIndex(r.tierBefore);
+    outlined(c, up ? `승급! ${tier.name}` : down ? `강등 · ${tier.name}` : `${tier.name} · 방어 보상 ×${tierDef(r.tierBefore).bonus}`, cx, y + 215, 13, tier.color, w);
+    const after = { rating: r.ratingAfter, wins: s.pvp.wins + r.wins, losses: s.pvp.losses + r.losses, tier: r.tierAfter };
+    drawRankGauge(c, { x: L.panel.x + 20, y: y + 227, w: L.panel.w - 40, h: 18 }, after);
     ui.button(c, 'claim', main, '받기', () => app.claimOffline(false), { size: 21, fill: '#d0662c' }, 1);
-    if (app.ads) ui.button(c, 'claim-double', left, '광고: 2배 받기', () => app.claimOffline(true), { size: 14, fill: '#3f6a9a' }, 1);
+    ui.button(c, 'claim-double', wide, app.ads ? '광고 보고 2배 받기' : '2배 받기 (체험)', () => app.claimOffline(true), { size: 14, fill: '#3f6a9a' }, 1);
   }
 }

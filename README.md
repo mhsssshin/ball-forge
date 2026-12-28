@@ -29,7 +29,9 @@
 
 - PRD 패키지 완료 (2026-12-28)
 - Phase 1 플레이 가능 MVP 구현 완료 (2026-12-28)
-- v0.2: 4슬롯 · 60파츠 · 큰 공 · 직선 물리 (2026-12-28) — 남은 항목은 [`IMPROVEMENTS.md`](IMPROVEMENTS.md)
+- v0.2: 4슬롯 · 60파츠 · 큰 공 · 직선 물리 (2026-12-28)
+- v0.3: 고스트 PvP · 슬롯머신 매칭 · 6티어 · PvP 방어 리포트 (2026-12-28) — 남은 항목은 [`IMPROVEMENTS.md`](IMPROVEMENTS.md)
+- 유저 고스트를 켜려면 [`supabase/ball_forge_ghosts.sql`](supabase/ball_forge_ghosts.sql)을 Supabase SQL Editor에서 한 번 실행 (없어도 내장 고스트로 동작)
 
 ## 개발
 
@@ -41,5 +43,6 @@ npm test           # 결정론 sim 단위 테스트
 npm run build      # dist/
 npm run test:e2e   # 빌드 후: 390×844 / 844×390 / 1280×720 / 370×208 스모크
 node e2e/parts.mjs # 빌드 후: 60파츠 실행 오류 + v1 세이브 이전 검사
+node e2e/fallback.mjs # 빌드 후: Supabase 404/401/차단/무응답에서 PvP 동작
 node e2e/media.mjs <출력 폴더>  # 허브 썸네일 생성
 ```

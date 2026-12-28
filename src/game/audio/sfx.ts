@@ -53,12 +53,12 @@ function hiss(freq: number, dur: number, vol: number, type: BiquadFilterType = '
   s.stop(t + dur);
 }
 
-export type Sound = 'clang' | 'slash' | 'boom' | 'zap' | 'shot' | 'wall' | 'splat' | 'launch' | 'tap' | 'box' | 'win' | 'lose' | 'upgrade';
+export type Sound = 'clang' | 'slash' | 'boom' | 'zap' | 'shot' | 'wall' | 'splat' | 'launch' | 'tap' | 'box' | 'win' | 'lose' | 'upgrade' | 'tick' | 'lock';
 
 export function play(name: Sound): void {
   if (!ctx || muted) return;
   const now = ctx.currentTime;
-  if (now - (last[name] ?? -1) < 0.05) return;
+  if (now - (last[name] ?? -1) < (name === 'tick' ? 0.03 : 0.05)) return;
   last[name] = now;
   switch (name) {
     case 'clang': tone('square', 520, 180, 0.16, 0.22); tone('triangle', 1330, 900, 0.22, 0.18); hiss(2500, 0.08, 0.3); break;
@@ -70,6 +70,8 @@ export function play(name: Sound): void {
     case 'splat': tone('sine', 340, 70, 0.2, 0.25); hiss(900, 0.14, 0.2); break;
     case 'launch': tone('sawtooth', 160, 760, 0.25, 0.18); hiss(1800, 0.25, 0.2); break;
     case 'tap': tone('triangle', 660, 880, 0.07, 0.2); break;
+    case 'tick': tone('square', 1500, 1100, 0.03, 0.1); break;
+    case 'lock': tone('square', 330, 160, 0.14, 0.28); tone('triangle', 1047, 1047, 0.25, 0.3, 0.05); hiss(3000, 0.1, 0.3); break;
     case 'box': [392, 523, 659, 988].forEach((f, i) => tone('triangle', f, f, 0.18, 0.25, i * 0.08)); break;
     case 'upgrade': [523, 784, 1047].forEach((f, i) => tone('square', f, f, 0.12, 0.14, i * 0.07)); break;
     case 'win': [523, 659, 784, 1047, 784, 1047].forEach((f, i) => tone('triangle', f, f, 0.2, 0.3, i * 0.11)); break;

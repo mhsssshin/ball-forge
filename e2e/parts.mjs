@@ -19,6 +19,8 @@ if (weapons.length !== 20 || auras.length !== 20 || walls.length !== 20) failure
 
 async function open(save, tag) {
   const context = await browser.newContext({ viewport: { width: 390, height: 844 } });
+  // never touch the live ghost table from a test
+  await context.route('https://*.supabase.co/**', (route) => route.fulfill({ status: 200, headers: { 'access-control-allow-origin': '*', 'access-control-allow-headers': '*' }, contentType: 'application/json', body: '[]' }));
   const page = await context.newPage();
   page.on('pageerror', (e) => failures.push(`${tag} ${e.message}`));
   page.on('console', (m) => { if (m.type() === 'error') failures.push(`${tag} ${m.text()}`); });

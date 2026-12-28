@@ -1,7 +1,12 @@
-/** coins, part boxes, scrap upgrades, stage unlocks and the offline defence arena. Time is always passed in. */
-import { ALL_IDS, AURA_IDS, BASE_IDS, CHAMPIONS, MAX_LEVEL, WALL_IDS, WEAPON_IDS, categoryOf, champion } from './data';
+/** coins, part boxes, scrap upgrades, stage unlocks, ghost PvP rewards and the offline defence. Time is always passed in. */
+import { ALL_IDS, AURA_IDS, BASE_IDS, CHAMPIONS, MAX_LEVEL, WALL_IDS, WEAPON_IDS, categoryOf } from './data';
+import { SEED_GHOSTS, cleanNickname, ghostLoadout, pickGhost, type Ghost } from './ghost';
+import { createMatch, runMatch } from './match';
+import { K_DEFENSE, TIERS, applyBattle, clampRating, defaultRank, resolveTier, tierDef, tierIndex, type RankState, type TierId } from './rank';
 import { int, makeRng, next } from './rng';
-import type { AuraId, BaseId, Loadout, PartId, SaveData, SlotId, WallId, WeaponId } from './types';
+import type { AuraId, BaseId, Loadout, OfflineReport, PartId, SaveData, SlotId, WallId, WeaponId } from './types';
+
+export type { OfflineReport } from './types';
 
 export const BOX_COST = 40;
 export const DUPLICATE_SCRAP = 12;
@@ -10,6 +15,8 @@ export const OFFLINE_CAP_MS = 8 * 60 * 60 * 1000;
 export const OFFLINE_BATTLE_MS = 10 * 60 * 1000;
 /** most coins the gold wall can add to one match */
 export const SPARK_CAP = 40;
+/** most rating one defence report can move */
+export const DEFENSE_SWING_CAP = 120;
 
 /** owned from the start, so every slot can be tried at once */
 export const STARTER_PARTS: PartId[] = [...BASE_IDS, 'blade', 'spike', 'turret', 'shield', 'regen'];
@@ -19,7 +26,7 @@ export function defaultSave(now = 0): SaveData {
     v: 2, coins: 0, scrap: 0, base: 'heavy', weapon1: 'blade', weapon2: 'spike', aura: 'shield', wall: null,
     owned: [...STARTER_PARTS], levels: {}, unlocked: 1, stage: 1, wins: 0, losses: 0,
     onboarded: false, firstBox: false, boxesOpened: 0, seed: (now % 4294967291) >>> 0 || 1,
-    muted: false, quick: true, lastSeen: now,
+    muted: false, quick: true, lastSeen: now, pvp: defaultRank(), pending: null,
   };
 }
 
@@ -61,6 +68,31 @@ export function sanitizeSave(raw: unknown, now = 0): SaveData {
     boxesOpened: num(r.boxesOpened, 0), seed: num(r.seed, d.seed, 1, 4294967295),
     muted: r.muted === true, quick: r.quick !== false,
     lastSeen: num(r.lastSeen, now),
+    pvp: sanitizeRank(r.pvp),
+    pending: sanitizeReport(r.pending),
+  };
+}
+
+const count = (x: unknown, def = 0): number => (typeof x === 'number' && Number.isFinite(x) ? Math.min(1e9, Math.max(0, Math.floor(x))) : def);
+
+function sanitizeRank(raw: unknown): RankState {
+  const d = defaultRank();
+  if (!raw || typeof raw !== 'object') return d;
+  const r = raw as Record<string, unknown>;
+  const s = { rating: clampRating(count(r.rating, d.rating)), wins: count(r.wins), losses: count(r.losses) };
+  return { ...s, tier: resolveTier(TIERS[tierIndex(r.tier)].id, s) };
+}
+
+function sanitizeReport(raw: unknown): OfflineReport | null {
+  if (!raw || typeof raw !== 'object') return null;
+  const r = raw as Record<string, unknown>;
+  const tier = (x: unknown): TierId => TIERS[tierIndex(x)].id;
+  return {
+    minutes: Math.min(480, count(r.minutes)), wins: Math.min(48, count(r.wins)), losses: Math.min(48, count(r.losses)),
+    coins: Math.min(2000, count(r.coins)), scrap: Math.min(500, count(r.scrap)), boxes: Math.min(2, count(r.boxes)),
+    ratingBefore: clampRating(count(r.ratingBefore, 1000)), ratingAfter: clampRating(count(r.ratingAfter, 1000)),
+    tierBefore: tier(r.tierBefore), tierAfter: tier(r.tierAfter),
+    rivals: Array.isArray(r.rivals) ? r.rivals.map(cleanNickname).filter((n): n is string => !!n).slice(0, 3) : [],
   };
 }
 
@@ -159,34 +191,69 @@ export function applyMatchResult(s: SaveData, stage: number, won: boolean, spark
   return { coins, unlockedStage };
 }
 
-export interface OfflineReport { minutes: number; wins: number; losses: number; coins: number; boxes: number }
+export interface PvpReward { coins: number; delta: number; tierBefore: TierId; tierAfter: TierId }
 
-/** the equipped ball defended the arena while away: 30 min minimum, capped at 8 h */
-export function computeOffline(s: SaveData, now: number): OfflineReport | null {
+/** a played ghost match: ranking and coins, the champion ladder is untouched */
+export function applyPvpResult(s: SaveData, foe: Ghost, won: boolean, sparks = 0): PvpReward {
+  const before = s.pvp;
+  s.pvp = applyBattle(before, foe.rating, won);
+  const base = won ? 60 + tierIndex(before.tier) * 10 : 15;
+  const coins = Math.round(base * (s.aura === 'gold' ? 1.5 : 1)) + Math.min(SPARK_CAP, Math.max(0, Math.floor(sparks)));
+  s.coins += coins;
+  return { coins, delta: s.pvp.rating - before.rating, tierBefore: before.tier, tierAfter: s.pvp.tier };
+}
+
+/**
+ * The equipped ball defended against ghosts while away: one real simulated round per 10 minutes,
+ * 30 min minimum, capped at 8 h. Seeded by the save, so the same input gives the same report.
+ * The save is not changed here; claimOffline applies it.
+ */
+export function computeOffline(s: SaveData, now: number, pool: readonly Ghost[] = SEED_GHOSTS): OfflineReport | null {
+  if (s.pending) return s.pending;
   const away = now - s.lastSeen;
   if (!s.onboarded || s.lastSeen <= 0 || !(away >= OFFLINE_MIN_MS)) return null;
   const ms = Math.min(away, OFFLINE_CAP_MS);
   const battles = Math.floor(ms / OFFLINE_BATTLE_MS);
-  const l = playerLoadout(s);
-  const power = l.levels.base + l.levels.weapon1 + (l.weapon2 ? l.levels.weapon2 : 0) + (l.aura ? l.levels.aura : 0) + (l.wall ? l.levels.wall : 0);
-  const rate = Math.min(0.85, Math.max(0.25, 0.52 + 0.022 * power - 0.02 * champion(s.unlocked).stage));
   const r = makeRng((s.seed ^ Math.floor(s.lastSeen / 1000)) >>> 0);
+  const mine = playerLoadout(s);
+  const met = new Map<string, number>();
+  let rank = s.pvp;
   let wins = 0;
-  for (let i = 0; i < battles; i++) if (next(r) < rate) wins++;
+  for (let i = 0; i < battles; i++) {
+    const foe = pickGhost(pool, rank.rating, rank.tier, r);
+    const won = runMatch(createMatch(mine, ghostLoadout(foe), int(r, 4294967295))).winner === 0;
+    if (won) wins++;
+    rank = applyBattle(rank, foe.rating, won, K_DEFENSE);
+    met.set(foe.nickname, (met.get(foe.nickname) ?? 0) + 1);
+  }
+  const losses = battles - wins;
+  const swing = Math.max(-DEFENSE_SWING_CAP, Math.min(DEFENSE_SWING_CAP, rank.rating - s.pvp.rating));
+  const ratingAfter = clampRating(s.pvp.rating + swing);
+  const bonus = tierDef(s.pvp.tier).bonus;
   return {
-    minutes: Math.floor(ms / 60000), wins, losses: battles - wins,
-    coins: wins * 6 + (battles - wins) * 2,
+    minutes: Math.floor(ms / 60000), wins, losses,
+    coins: Math.round((wins * 6 + losses * 2) * bonus),
+    scrap: Math.round(wins * 0.5 * bonus),
     boxes: Math.floor(ms / (4 * 60 * 60 * 1000)),
+    ratingBefore: s.pvp.rating, ratingAfter,
+    tierBefore: s.pvp.tier,
+    tierAfter: resolveTier(s.pvp.tier, { rating: ratingAfter, wins: s.pvp.wins + wins, losses: s.pvp.losses + losses }),
+    rivals: [...met].sort((a, b) => b[1] - a[1]).slice(0, 3).map(([name]) => name),
   };
 }
 
 export function claimOffline(s: SaveData, rep: OfflineReport, now: number, double = false): BoxResult[] {
-  s.coins += rep.coins * (double ? 2 : 1);
+  const times = double ? 2 : 1;
+  s.coins += rep.coins * times;
+  s.scrap += rep.scrap * times;
+  const stats = { rating: clampRating(s.pvp.rating + rep.ratingAfter - rep.ratingBefore), wins: s.pvp.wins + rep.wins, losses: s.pvp.losses + rep.losses };
+  s.pvp = { ...stats, tier: resolveTier(s.pvp.tier, stats) };
   const boxes: BoxResult[] = [];
-  for (let i = 0; i < rep.boxes * (double ? 2 : 1); i++) {
+  for (let i = 0; i < rep.boxes * times; i++) {
     const b = openBox(s, true);
     if (b) boxes.push(b);
   }
+  s.pending = null;
   s.lastSeen = now;
   return boxes;
 }

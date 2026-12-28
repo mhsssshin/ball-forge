@@ -11,6 +11,7 @@ const server = await createServer({ server: { port: 4318, strictPort: true }, lo
 await server.listen();
 const browser = await chromium.launch();
 const page = await browser.newPage();
+await page.route('https://*.supabase.co/**', (route) => route.abort());
 await page.goto('http://localhost:4318/');
 await page.waitForFunction(() => window.__bf);
 
@@ -18,6 +19,7 @@ for (const [name, W, H] of [['ball-forge.webp', 480, 480], ['ball-forge-wide.web
   const url = await page.evaluate(async ([W, H]) => {
     const B = { ...(await import('/src/game/render/shapes.ts')), ...(await import('/src/game/render/balls.ts')), ...(await import('/src/game/render/weaponArt.ts')), ...(await import('/src/game/render/auraArt.ts')), ...(await import('/src/game/render/wallArt.ts')) };
     const F = await import('/src/game/render/fx.ts');
+    const P = await import('/src/game/render/pvpArt.ts');
     const A = await import('/src/game/render/arena.ts');
     const cv = document.createElement('canvas');
     cv.width = W; cv.height = H;
@@ -64,8 +66,12 @@ for (const [name, W, H] of [['ball-forge.webp', 480, 480], ['ball-forge-wide.web
       B.ink(c, i % 2 ? '#bff3ff' : '#ff9a4d', 3);
       c.restore();
     }
-    F.outlined(c, '쾅!', 6, -112, 62, '#ffffff');
+    F.outlined(c, 'VS', 6, -108, 66, '#ffffff');
+    // the two sides wear their ranked badges
+    P.drawTierBadge(c, 'gold', -176, 146, 30);
+    P.drawTierBadge(c, 'master', 180, 82, 30);
     c.restore();
+    F.outlined(c, '고스트 PvP · 6티어', W / 2, H * 0.94, H * 0.055, '#ffffff', W - 20);
     F.outlined(c, 'BALL FORGE', W / 2, H * 0.11, H * 0.12, '#ffd23f', W - 20);
     return cv.toDataURL('image/webp', 0.86);
   }, [W, H]);

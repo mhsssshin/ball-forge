@@ -5,15 +5,22 @@ import { Fx, outlined } from './game/render/fx';
 import { CARD_GAP, CARD_H, battleLayout, computeView, forgeLayout, type View } from './game/render/layout';
 import { drawScene } from './game/render/scene';
 import { circle, ink, poly } from './game/render/shapes';
-import { drawBattleHud, drawForge, drawModal, idsFor, type App, type Modal } from './game/render/screens';
+import { tierFrame } from './game/render/pvpArt';
+import { AUTO_FIGHT_SECONDS, SPIN_SECONDS, drawBattleHud, drawForge, drawModal, drawTierCard, idsFor, reelPos, type App, type Modal } from './game/render/screens';
 import { Ui } from './game/render/ui';
 import { categoryOf, champion, partDef } from './game/sim/data';
+import { ghostLoadout, pickGhost, type Ghost } from './game/sim/ghost';
 import { AIM_TICKS, createMatch, launch, stepMatch } from './game/sim/match';
-import { applyMatchResult, claimOffline, computeOffline, equip, openBox, playerLoadout, slotFor, unequip, upgrade } from './game/sim/meta';
+import { applyMatchResult, applyPvpResult, claimOffline, computeOffline, equip, openBox, playerLoadout, slotFor, unequip, upgrade } from './game/sim/meta';
 import { ARENA, hashSim } from './game/sim/physics';
+import { makeRng } from './game/sim/rng';
 import type { MatchState, PartId, SimEvent, SlotId } from './game/sim/types';
 import { platform } from './platform/crazygames';
+import { createGhostService } from './platform/ghosts';
 import { loadSave, writeSave } from './platform/storage';
+
+/** cards that scroll past before the reel stops */
+const REEL_LENGTH = 26;
 
 const canvas = document.getElementById('game') as HTMLCanvasElement;
 const ctx = canvas.getContext('2d')!;
@@ -29,6 +36,7 @@ function resize(): void {
 }
 
 const save = loadSave(Date.now());
+const ghosts = createGhostService();
 const fx = new Fx();
 const ui = new Ui();
 let screen: 'battle' | 'forge' = 'battle';
@@ -53,7 +61,12 @@ function showEquipped(): void {
   app.scroll = Math.max(0, rowTop - (L.grid.h - CARD_H) / 2);
 }
 
-const persist = (): void => { save.lastSeen = Date.now(); writeSave(save); };
+const persist = (): void => {
+  // an uncollected defence report keeps the old timestamp
+  if (!save.pending) save.lastSeen = Date.now();
+  writeSave(save);
+  ghosts.sync(save);
+};
 
 function newMatch(): MatchState {
   matchSeed = (Math.imul(matchSeed, 1664525) + 1013904223) >>> 0;
@@ -91,8 +104,60 @@ const app: App = {
     app.restart();
     persist();
   },
+  foe: null,
+  get nickname() { return ghosts.nickname; },
+  get online() { return ghosts.status === 'online'; },
+  openPvp() {
+    if (app.modal?.kind === 'offline') return;
+    screen = 'battle';
+    app.intro = false;
+    endTimer = -1;
+    resultModal = null;
+    aiming.on = false;
+    const pool = ghosts.pool();
+    const rng = makeRng((Math.random() * 4294967296) >>> 0);
+    const target = pickGhost(pool, save.pvp.rating, save.pvp.tier, rng);
+    const reel: Ghost[] = [];
+    while (reel.length < REEL_LENGTH - 1) {
+      const g = pool[Math.floor(Math.random() * pool.length)];
+      if (g !== reel[reel.length - 1]) reel.push(g);
+    }
+    reel.push(target);
+    app.modal = { kind: 'roulette', reel, t: 0, lock: -1 };
+    platform.gameplayStop();
+    play('tap');
+    void ghosts.refresh();
+  },
+  startPvp() {
+    const m = app.modal;
+    if (m?.kind !== 'roulette') return;
+    const foe = m.reel[m.reel.length - 1];
+    app.foe = foe;
+    app.modal = null;
+    save.onboarded = true;
+    matchSeed = (Math.imul(matchSeed, 1664525) + 1013904223) >>> 0;
+    reset(createMatch(playerLoadout(save), ghostLoadout(foe), matchSeed, save.quick ? 1 : 3));
+    banner = { text: `VS ${foe.nickname}`, t: 1.4 };
+    persist();
+    platform.gameplayStart();
+    play('launch');
+  },
+  openProfile() {
+    app.modal = { kind: 'profile' };
+    play('tap');
+  },
+  editNickname() {
+    nickInput.value = ghosts.nickname;
+    nickBox.hidden = false;
+    nickInput.select();
+  },
+  rerollNickname() {
+    ghosts.reroll();
+    play('tap');
+  },
   restart() {
     screen = 'battle';
+    app.foe = null;
     app.modal = null;
     app.intro = false;
     save.onboarded = true;
@@ -112,6 +177,7 @@ const app: App = {
   stage(delta) {
     save.stage = Math.min(save.unlocked, Math.max(1, save.stage + delta));
     persist();
+    app.foe = null;
     if (app.intro) reset(demoMatch()); else app.restart();
   },
   toggleMode() {
@@ -167,12 +233,15 @@ const app: App = {
     const m = app.modal;
     if (m?.kind !== 'offline') return;
     const give = (x2: boolean): void => {
+      // already collected, e.g. the report came back while an ad was playing
+      if (!save.pending) return;
       claimOffline(save, m.report, Date.now(), x2);
       persist();
       app.modal = null;
       play('box');
     };
-    if (!double) return give(false);
+    // without an ad SDK the doubled claim is a free trial
+    if (!double || !platform.adsAvailable) return give(double);
     app.modal = null;
     void platform.rewarded(() => { paused = true; setMuted(true); }).then((ok) => { paused = false; setMuted(save.muted); give(ok); });
   },
@@ -191,10 +260,38 @@ const app: App = {
   },
 };
 
+const nickBox = document.getElementById('nick') as HTMLDivElement;
+const nickInput = document.getElementById('nick-input') as HTMLInputElement;
+nickBox.querySelector('form')!.addEventListener('submit', (e) => {
+  e.preventDefault();
+  if (ghosts.rename(nickInput.value)) nickBox.hidden = true;
+  else nickInput.focus();
+});
+document.getElementById('nick-cancel')!.addEventListener('click', () => { nickBox.hidden = true; });
+
 function offlineCheck(): void {
-  const report = computeOffline(save, Date.now());
-  if (report) app.modal = { kind: 'offline', report };
-  else persist();
+  const report = computeOffline(save, Date.now(), ghosts.pool());
+  if (report) {
+    // stored before it is shown: a reload brings back the same report
+    save.pending = report;
+    app.modal = { kind: 'offline', report };
+  }
+  persist();
+}
+
+/** turns the slot machine: a tick per card, the lock, then the automatic start */
+function spin(dt: number): void {
+  const m = app.modal;
+  if (m?.kind !== 'roulette') return;
+  if (m.lock < 0) {
+    const before = Math.round(reelPos(m.reel.length, m.t));
+    m.t += dt;
+    if (Math.round(reelPos(m.reel.length, m.t)) !== before) play('tick');
+    if (m.t >= SPIN_SECONDS) { m.lock = 0; play('lock'); }
+  } else {
+    m.lock += dt;
+    if (m.lock >= AUTO_FIGHT_SECONDS) app.startPvp();
+  }
 }
 
 const SOUNDS: Partial<Record<SimEvent['type'], Sound>> = { collide: 'clang', wall: 'wall', explode: 'boom', pulse: 'zap', shot: 'shot', beam: 'zap', arc: 'zap', zone: 'splat', split: 'splat', ko: 'boom', launch: 'launch', charge: 'zap', gold: 'tap' };
@@ -211,9 +308,14 @@ function onEvents(events: SimEvent[], demo: boolean): void {
     if (e.type === 'matchEnd' && !settled) {
       settled = true;
       const won = e.team === 0;
-      const r = applyMatchResult(save, save.stage, won, m.sparks);
+      if (app.foe) {
+        const p = applyPvpResult(save, app.foe, won, m.sparks);
+        resultModal = { kind: 'result', won, coins: p.coins, unlocked: null, doubled: false, pvp: p };
+      } else {
+        const r = applyMatchResult(save, save.stage, won, m.sparks);
+        resultModal = { kind: 'result', won, coins: r.coins, unlocked: r.unlockedStage, doubled: false };
+      }
       persist();
-      resultModal = { kind: 'result', won, coins: r.coins, unlocked: r.unlockedStage, doubled: false };
       endTimer = 0.6;
       platform.gameplayStop();
       if (won) { platform.happytime(); play('win'); } else play('lose');
@@ -275,7 +377,9 @@ function render(): void {
     const a = battleLayout(view).arena;
     drawScene(c, app.match.sim, fx, a, clock);
     drawBattleHud(c, view, ui, app);
+    if (app.intro || app.foe) tierFrame(c, a, save.pvp.tier, 4, 1);
     if (app.intro) {
+      drawTierCard(c, ui, { x: a.x + a.w * 0.07, y: a.y + a.h * 0.24, w: a.w * 0.86, h: 58 }, app);
       outlined(c, 'BALL FORGE', a.x + a.w / 2, a.y + a.h * 0.14, a.w * 0.12, '#ffd23f', a.w - 16);
       const pulse = 1 + Math.sin(clock * 6) * 0.04;
       const w = a.w * 0.62 * pulse, h = 74 * pulse;
@@ -300,6 +404,7 @@ function frame(now: number): void {
   if (acc > DT) acc = 0;
   if (fx.hitstop <= 0) fx.update(dt);
   banner.t = Math.max(0, banner.t - dt);
+  spin(dt);
   if (endTimer >= 0 && screen === 'battle') {
     endTimer -= dt;
     if (endTimer < 0 && resultModal) {
@@ -308,8 +413,7 @@ function frame(now: number): void {
     }
   }
   sinceSave += dt;
-  // an unclaimed offline report keeps the old timestamp
-  if (sinceSave > 20 && app.modal?.kind !== 'offline') { sinceSave = 0; persist(); }
+  if (sinceSave > 20) { sinceSave = 0; persist(); }
   render();
   requestAnimationFrame(frame);
 }
@@ -374,21 +478,24 @@ canvas.addEventListener('pointercancel', () => { aiming.on = false; drag.on = fa
 canvas.addEventListener('contextmenu', (e) => e.preventDefault());
 
 window.addEventListener('keydown', (e) => {
+  // the nickname form keeps its own keys
+  if (!nickBox.hidden) return;
   if (e.code !== 'Space' && e.code !== 'Enter') return;
   e.preventDefault();
   if (e.repeat) return;
   unlockAudio();
   if (app.intro && !app.modal) app.fight();
-  else if (app.modal?.kind === 'result') app.restart();
+  else if (app.modal?.kind === 'result') { if (app.modal.pvp) app.openPvp(); else app.restart(); }
+  else if (app.modal?.kind === 'roulette') app.startPvp();
   else if (screen === 'battle' && !app.modal && app.match.phase === 'aim' && launch(app.match, aim ?? -Math.PI / 2)) onEvents(app.match.sim.events.splice(0), false);
 });
 
 window.addEventListener('resize', resize);
 document.addEventListener('visibilitychange', () => {
-  if (document.hidden) { if (app.modal?.kind !== 'offline') persist(); }
+  if (document.hidden) persist();
   else if (!app.modal) offlineCheck();
 });
-window.addEventListener('pagehide', () => { if (app.modal?.kind !== 'offline') persist(); });
+window.addEventListener('pagehide', persist);
 
 /** continuous bar: eases toward the real progress and never jumps */
 function loadingBar(): { set(v: number): void; done: Promise<void> } {
@@ -421,6 +528,8 @@ async function boot(): Promise<void> {
   document.getElementById('load')?.remove();
   platform.loadingStop();
   requestAnimationFrame(frame);
+  // never awaited: the built-in ghosts cover a slow or missing server
+  void ghosts.refresh();
 
   (window as unknown as Record<string, unknown>)[TEST_HOOK] = {
     gameId: GAME_ID,
@@ -433,6 +542,7 @@ async function boot(): Promise<void> {
       return { phase: m.phase, winner: m.winner, wins: [...m.wins], tick: m.sim.tick, hp: [m.sim.balls[0].hp, m.sim.balls[1].hp], hash: hashSim(m.sim) };
     },
     get view() { return { ...view }; },
+    get pvp() { return { foe: app.foe?.nickname ?? null, target: app.modal?.kind === 'roulette' ? app.modal.reel[app.modal.reel.length - 1].nickname : null, locked: app.modal?.kind === 'roulette' && app.modal.lock >= 0, nickname: ghosts.nickname, net: ghosts.status, pool: ghosts.pool().length }; },
     get widgets() { return ui.widgets.map((w) => ({ id: w.id, layer: w.layer, enabled: !!w.tap, ...w.rect })); },
     launch: (angle: number) => launch(app.match, angle),
   };
