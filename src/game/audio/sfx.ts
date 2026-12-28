@@ -1,0 +1,78 @@
+/** every sound is synthesised with Web Audio; no asset files */
+let ctx: AudioContext | null = null;
+let master: GainNode | null = null;
+let noise: AudioBuffer | null = null;
+let muted = false;
+const last: Record<string, number> = {};
+
+export function unlockAudio(): void {
+  try {
+    if (!ctx) {
+      ctx = new AudioContext();
+      master = ctx.createGain();
+      master.gain.value = muted ? 0 : 0.5;
+      master.connect(ctx.destination);
+      noise = ctx.createBuffer(1, ctx.sampleRate * 0.6, ctx.sampleRate);
+      const d = noise.getChannelData(0);
+      for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
+    }
+    if (ctx.state === 'suspended') void ctx.resume();
+  } catch { ctx = null; }
+}
+
+export function setMuted(m: boolean): void {
+  muted = m;
+  if (master) master.gain.value = m ? 0 : 0.5;
+}
+
+function tone(type: OscillatorType, from: number, to: number, dur: number, vol: number, delay = 0): void {
+  if (!ctx || !master) return;
+  const t = ctx.currentTime + delay;
+  const o = ctx.createOscillator(), g = ctx.createGain();
+  o.type = type;
+  o.frequency.setValueAtTime(from, t);
+  o.frequency.exponentialRampToValueAtTime(Math.max(20, to), t + dur);
+  g.gain.setValueAtTime(vol, t);
+  g.gain.exponentialRampToValueAtTime(0.001, t + dur);
+  o.connect(g).connect(master);
+  o.start(t);
+  o.stop(t + dur);
+}
+
+function hiss(freq: number, dur: number, vol: number, type: BiquadFilterType = 'bandpass'): void {
+  if (!ctx || !master || !noise) return;
+  const t = ctx.currentTime;
+  const s = ctx.createBufferSource(), f = ctx.createBiquadFilter(), g = ctx.createGain();
+  s.buffer = noise;
+  f.type = type;
+  f.frequency.value = freq;
+  g.gain.setValueAtTime(vol, t);
+  g.gain.exponentialRampToValueAtTime(0.001, t + dur);
+  s.connect(f).connect(g).connect(master);
+  s.start(t);
+  s.stop(t + dur);
+}
+
+export type Sound = 'clang' | 'slash' | 'boom' | 'zap' | 'shot' | 'wall' | 'splat' | 'launch' | 'tap' | 'box' | 'win' | 'lose' | 'upgrade';
+
+export function play(name: Sound): void {
+  if (!ctx || muted) return;
+  const now = ctx.currentTime;
+  if (now - (last[name] ?? -1) < 0.05) return;
+  last[name] = now;
+  switch (name) {
+    case 'clang': tone('square', 520, 180, 0.16, 0.22); tone('triangle', 1330, 900, 0.22, 0.18); hiss(2500, 0.08, 0.3); break;
+    case 'slash': hiss(4200, 0.12, 0.35); tone('sawtooth', 900, 300, 0.09, 0.1); break;
+    case 'boom': hiss(420, 0.5, 0.8, 'lowpass'); tone('sine', 150, 35, 0.4, 0.6); break;
+    case 'zap': tone('sawtooth', 1800, 220, 0.18, 0.18); hiss(3200, 0.15, 0.2, 'highpass'); break;
+    case 'shot': tone('square', 700, 200, 0.09, 0.14); break;
+    case 'wall': tone('sine', 220, 90, 0.08, 0.2); break;
+    case 'splat': tone('sine', 340, 70, 0.2, 0.25); hiss(900, 0.14, 0.2); break;
+    case 'launch': tone('sawtooth', 160, 760, 0.25, 0.18); hiss(1800, 0.25, 0.2); break;
+    case 'tap': tone('triangle', 660, 880, 0.07, 0.2); break;
+    case 'box': [392, 523, 659, 988].forEach((f, i) => tone('triangle', f, f, 0.18, 0.25, i * 0.08)); break;
+    case 'upgrade': [523, 784, 1047].forEach((f, i) => tone('square', f, f, 0.12, 0.14, i * 0.07)); break;
+    case 'win': [523, 659, 784, 1047, 784, 1047].forEach((f, i) => tone('triangle', f, f, 0.2, 0.3, i * 0.11)); break;
+    case 'lose': [392, 330, 262].forEach((f, i) => tone('triangle', f, f * 0.94, 0.3, 0.25, i * 0.16)); break;
+  }
+}

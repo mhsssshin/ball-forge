@@ -28,4 +28,17 @@
 ## 상태
 
 - PRD 패키지 완료 (2026-12-28)
-- Phase 1 MVP (`ai_gw` 개발 착수 예정)
+- Phase 1 플레이 가능 MVP 구현 완료 (2026-12-28) — 남은 항목은 [`IMPROVEMENTS.md`](IMPROVEMENTS.md)
+
+## 개발
+
+```bash
+npm install
+npm run dev        # 개발 서버
+npm run typecheck
+npm test           # 결정론 sim 단위 테스트
+npm run build      # dist/
+npm run test:e2e   # 빌드 후: 390×844 / 844×390 / 1280×720 / 370×208 스모크
+node e2e/parts.mjs # 빌드 후: 전 파츠 실행 오류 검사
+node e2e/media.mjs <출력 폴더>  # 허브 썸네일 생성
+```
