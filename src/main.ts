@@ -6,7 +6,8 @@ import { CARD_GAP, CARD_H, abilityCells, battleLayout,computeView, forgeLayout, 
 import { drawScene } from './game/render/scene';
 import { circle, ink, poly } from './game/render/shapes';
 import { tierFrame } from './game/render/pvpArt';
-import { AUTO_FIGHT_SECONDS, SPIN_SECONDS, TEXT, drawBattleHud, drawDailyCard, drawForge, drawModal, drawTierCard, idsFor, reelPos, type App, type Modal } from './game/render/screens';
+import { TEXT } from './game/render/strings';
+import { AUTO_FIGHT_SECONDS, SPIN_SECONDS, drawBattleHud, drawDailyCard, drawForge, drawModal, drawTierCard, idsFor, reelPos, type App, type Modal } from './game/render/screens';
 import { Ui } from './game/render/ui';
 import { categoryOf, partDef } from './game/sim/data';
 import { ghostLoadout, pickGhost, type Ghost } from './game/sim/ghost';
@@ -142,7 +143,7 @@ const app: App = {
     save.onboarded = true;
     matchSeed = (Math.imul(matchSeed, 1664525) + 1013904223) >>> 0;
     reset(createMatch(playerLoadout(save), ghostLoadout(foe), matchSeed, 1));
-    banner = { text: `VS ${foe.nickname} · ${dailyCleared(save, date) ? TEXT.dailyDone : TEXT.dailyPrize}`, t: 1.8 };
+    banner = { text: TEXT.versus(foe.nickname, dailyCleared(save, date) ? TEXT.dailyDone : TEXT.daily), t: 1.8 };
     persist();
     platform.gameplayStart();
     play('launch');
@@ -180,7 +181,7 @@ const app: App = {
     matchSeed = (Math.imul(matchSeed, 1664525) + 1013904223) >>> 0;
     // a ranked ghost match is always best of three, whatever the campaign mode says
     reset(createMatch(playerLoadout(save), ghostLoadout(foe), matchSeed, 3));
-    banner = { text: `VS ${foe.nickname} · ${TEXT.bestOf3}`, t: 1.4 };
+    banner = { text: TEXT.versus(foe.nickname, TEXT.bestOf3), t: 1.4 };
     persist();
     platform.gameplayStart();
     play('launch');
@@ -272,7 +273,7 @@ const app: App = {
     app.pick = id;
     persist();
     app.restart();
-    banner = { text: `${partDef(id).ko} 장착!`, t: 1.6 };
+    banner = { text: TEXT.equipped(partDef(id).name), t: 1.6 };
   },
   claimOffline(double) {
     const m = app.modal;
@@ -361,7 +362,7 @@ function onEvents(events: SimEvent[], demo: boolean): void {
     const s = SOUNDS[e.type];
     if (s) play(s);
     else if (e.type === 'hit' && e.amount >= 4) play('slash');
-    if (e.type === 'roundEnd' && m.phase === 'roundEnd') banner = { text: e.team === 0 ? '라운드 승리!' : '라운드 패배', t: 1 };
+    if (e.type === 'roundEnd' && m.phase === 'roundEnd') banner = { text: e.team === 0 ? TEXT.roundWon : TEXT.roundLost, t: 1 };
     if (e.type === 'matchEnd' && !settled) {
       settled = true;
       const won = e.team === 0;
@@ -420,7 +421,7 @@ function drawAim(c: CanvasRenderingContext2D): void {
   c.restore();
   const left = (AIM_TICKS - m.phaseTicks) / 60;
   outlined(c, String(Math.max(1, Math.ceil(left))), a.x + a.w / 2, a.y + a.h * 0.46, 56 * (1 + (left % 1) * 0.25), '#ffd23f');
-  outlined(c, '드래그해서 조준 · 떼면 발사', a.x + a.w / 2, a.y + a.h * 0.59, 15, '#fff', a.w - 20);
+  outlined(c, TEXT.aimHint, a.x + a.w / 2, a.y + a.h * 0.59, 15, '#fff', a.w - 20);
 }
 
 function render(): void {
@@ -443,10 +444,10 @@ function render(): void {
       const cards = introCards(a);
       drawTierCard(c, ui, cards.tier, app);
       drawDailyCard(c, ui, cards.daily, app, clock);
-      outlined(c, 'BALL FORGE', a.x + a.w / 2, a.y + a.h * 0.12, a.w * 0.12, '#ffd23f', a.w - 16);
+      outlined(c, TEXT.title, a.x + a.w / 2, a.y + a.h * 0.12, a.w * 0.12, '#ffd23f', a.w - 16);
       const pulse = 1 + Math.sin(clock * 6) * 0.04;
       const w = a.w * 0.62 * pulse, h = 74 * pulse;
-      ui.button(c, 'fight', { x: a.x + (a.w - w) / 2, y: a.y + a.h * 0.62, w, h }, 'FIGHT!', () => app.fight(), { size: 34, fill: '#e2452f' });
+      ui.button(c, 'fight', { x: a.x + (a.w - w) / 2, y: a.y + a.h * 0.62, w, h }, TEXT.fight, () => app.fight(), { size: 34, fill: '#e2452f' });
     } else if (app.match.phase === 'aim' && !app.modal) drawAim(c);
     if (banner.t > 0) outlined(c, banner.text, a.x + a.w / 2, a.y + a.h * 0.28, 30, '#ffd23f', a.w - 16);
   }

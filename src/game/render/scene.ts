@@ -9,6 +9,7 @@ import { ABILITY_SLOTS, FLOAT_SEC, outlined, type Fx } from './fx';
 import { drawPartIcon } from './icons';
 import type { Rect } from './layout';
 import { INK, circle, ink } from './shapes';
+import { TEXT } from './strings';
 import { drawProjectile, drawZone } from './wallArt';
 import { drawWeapon } from './weaponArt';
 
@@ -81,7 +82,7 @@ export function drawScene(c: C, s: SimState, fx: Fx, rect: Rect, t: number): voi
     c.beginPath(); c.rect(b.x - w / 2, y, w, 12); ink(c, INK, 3);
     c.fillStyle = b.team === 0 ? '#4de1ff' : '#ff4d6a'; c.fillRect(b.x - w / 2 + 2, y + 2, (w - 4) * (b.hp / b.maxHp), 8);
     if (b.shield > 0) { c.fillStyle = '#e8f4ff'; c.fillRect(b.x - w / 2 + 2, y + 2, (w - 4) * Math.min(1, b.shield / b.maxHp), 3); }
-    if (b.team === 0 && !b.decoy) outlined(c, 'YOU', b.x, y - 13, 19, '#4de1ff');
+    if (b.team === 0 && !b.decoy) outlined(c, TEXT.youTag, b.x, y - 14, 22, '#4de1ff');
   }
   for (const p of s.projectiles) drawProjectile(c, p, t);
   drawFloats(c, s, fx);

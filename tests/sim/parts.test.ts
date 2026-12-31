@@ -41,8 +41,8 @@ describe('catalogue', () => {
     expect(new Set([...WEAPON_IDS, ...AURA_IDS, ...WALL_IDS]).size).toBe(60);
   });
   it.each([['weapon', WEAPONS], ['aura', AURAS], ['wall', WALLS]] as const)('%s names, colours and traits are all different', (_, table) => {
-    for (const key of ['ko', 'name', 'color', 'trait'] as const) expect(new Set(Object.values(table).map((p) => p[key])).size).toBe(20);
-    for (const id of Object.keys(table)) expect(partDef(id as never).ko.length).toBeGreaterThan(0);
+    for (const key of ['name', 'color', 'trait'] as const) expect(new Set(Object.values(table).map((p) => p[key])).size).toBe(20);
+    for (const id of Object.keys(table)) expect(partDef(id as never).name.length).toBeGreaterThan(0);
   });
 });
 

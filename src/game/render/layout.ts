@@ -19,7 +19,7 @@ export interface BattleLayout { arena: Rect; player: Rect; enemy: Rect; forge: R
 
 /** the two cards over the attract fight: the ranked tier, and under it the daily ghost */
 export function introCards(a: Rect): { tier: Rect; daily: Rect } {
-  const tier = r(a.x + a.w * 0.07, a.y + a.h * 0.2, a.w * 0.86, 78);
+  const tier = r(a.x + a.w * 0.06, a.y + a.h * 0.19, a.w * 0.88, 82);
   return { tier, daily: r(tier.x, tier.y + tier.h + 6, tier.w, 58) };
 }
 
@@ -32,12 +32,12 @@ export function battleLayout(v: View): BattleLayout {
     const rx = ax + size + 8;
     return {
       arena: r(ax, 8, size, size),
-      player: r(8, 8, side, 112),
-      enemy: r(rx, 8, side, 112),
-      prev: r(8, 130, 44, 48), stage: r(56, 130, side - 96, 48), next: r(side - 36, 130, 44, 48),
+      player: r(8, 8, side, 120),
+      enemy: r(rx, 8, side, 120),
+      prev: r(8, 136, 40, 48), stage: r(50, 136, side - 84, 48), next: r(side - 32, 136, 40, 48),
       mode: r(8, H - 60, side, 52),
-      daily: r(8, 190, side, 66),
-      dash: r(rx, 128, side, 74),
+      daily: r(8, 192, side, 74),
+      dash: r(rx, 134, side, 68),
       pvp: r(rx, H - 182, side, 58),
       forge: r(rx, H - 118, side, 52),
       sound: r(rx, H - 60, side, 52),
@@ -47,7 +47,7 @@ export function battleLayout(v: View): BattleLayout {
   const ay = 136 + Math.max(0, (H - 298 - size) / 2);
   return {
     enemy: r(8, 8, W - 16, 68),
-    prev: r(8, 82, 44, 48), stage: r(56, 82, W - 210, 48), next: r(W - 150, 82, 44, 48), daily: r(W - 102, 82, 94, 48),
+    prev: r(8, 82, 44, 48), stage: r(56, 82, W - 220, 48), next: r(W - 160, 82, 44, 48), daily: r(W - 112, 82, 104, 48),
     arena: r((W - size) / 2, ay, size, size),
     player: r(8, H - 154, W - 108, 80), dash: r(W - 94, H - 154, 86, 80),
     mode: r(8, H - 70, 96, 60),
@@ -84,8 +84,8 @@ export function forgeLayout(v: View): ForgeLayout {
     const left = Math.min(230, Math.round(W * 0.29));
     const x = left + 16, w = W - x - 8;
     return {
-      title: r(8, 8, left * 0.42, 30),
-      profile: r(8 + left * 0.42 + 4, 8, left * 0.58 - 4, 30),
+      title: r(8, 8, left * 0.36, 30),
+      profile: r(8 + left * 0.36 + 4, 8, left * 0.64 - 4, 30),
       preview: r(8, 42, left, H - 154),
       wallet: r(8, H - 106, left, 42),
       box: r(8, H - 58, left * 0.6 - 3, 50),
@@ -107,7 +107,7 @@ export function forgeLayout(v: View): ForgeLayout {
     title: r(8, 4, W - 186, 30),
     profile: r(W - 172, 4, 164, 30),
     preview: r(8, 36, W - 16, ph),
-    wallet: r(W - 126, 40, 114, 26),
+    wallet: r(W - 160, 40, 148, 26),
     slots: row(5, 8, sy, W - 16, 62),
     tabs: row(3, 8, sy + 66, W - 16, 40),
     grid: r(8, gy + 4, W - 16, H - gy - 4 - 176),

@@ -1,5 +1,5 @@
 /** immediate-mode canvas widgets: every frame re-registers its rects, which are also the touch targets */
-import { outlined } from './fx';
+import { FONT, outlined } from './fx';
 import type { Rect } from './layout';
 import { INK, ink } from './shapes';
 
@@ -50,7 +50,7 @@ export class Ui {
     const size = o.size ?? 18;
     const cx = q.x + q.w / 2, cy = q.y + q.h / 2;
     if (label) outlined(c, label, cx, o.sub ? cy - size * 0.45 : cy, size, '#fff', q.w - 10);
-    if (o.sub) outlined(c, o.sub, cx, cy + size * 0.65, Math.max(11, size * 0.66), '#ffe9a8', q.w - 10);
+    if (o.sub) outlined(c, o.sub, cx, cy + size * 0.65, Math.max(FONT.label, size * 0.66), '#ffe9a8', q.w - 10);
     c.restore();
   }
 

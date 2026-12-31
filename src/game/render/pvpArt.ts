@@ -3,9 +3,10 @@ import type { Ghost, GhostBuild } from '../sim/ghost';
 import { tierDef, tierGap, type RankState, type TierId } from '../sim/rank';
 import { IDLE_AURA, drawAura } from './auraArt';
 import { drawBall } from './balls';
-import { outlined } from './fx';
+import { FONT, outlined } from './fx';
 import type { Rect } from './layout';
 import { INK, ink, poly, star } from './shapes';
+import { TEXT, gapText } from './strings';
 import { box } from './ui';
 import { drawWeapon } from './weaponArt';
 
@@ -35,20 +36,13 @@ export function tierFrame(c: C, r: Rect, tier: TierId, width = 3, inset = 3): vo
   c.restore();
 }
 
-export function gapText(rank: RankState): string {
-  const g = tierGap(rank);
-  if (!g.next) return '최고 티어 유지 중';
-  const need = [g.rating ? `레이팅 ${g.rating}` : '', g.wins ? `${g.wins}승` : '', g.winRate ? `승률 ${Math.round(g.winRate * 100)}%` : ''].filter(Boolean);
-  return need.length ? `${g.next.name}까지 ${need.join(' · ')}` : `${g.next.name} 승급 조건 충족`;
-}
-
 /** progress bar toward the next tier with what is missing written on it */
 export function drawRankGauge(c: C, r: Rect, rank: RankState): void {
   const g = tierGap(rank);
   box(c, r, INK, r.h / 2, 3);
   c.fillStyle = (g.next ?? tierDef(rank.tier)).color + '88';
   c.fillRect(r.x + 4, r.y + 3, (r.w - 8) * g.progress, r.h - 6);
-  outlined(c, gapText(rank), r.x + r.w / 2, r.y + r.h / 2 + 1, Math.min(13, r.h * 0.65), '#fff', r.w - 14);
+  outlined(c, gapText(rank), r.x + r.w / 2, r.y + r.h / 2 + 1, FONT.label, '#fff', r.w - 14);
 }
 
 /** the whole build as it looks in the arena */
@@ -72,11 +66,11 @@ function ghostCard(c: C, r: Rect, g: Ghost, t: number): void {
   const R = Math.min(r.h * 0.22, 28);
   drawMiniBall(c, g.build, r.x + r.w * 0.2, r.y + r.h / 2, R, t);
   const x = r.x + r.w * 0.4, w = r.w * 0.56;
-  outlined(c, g.nickname, x, r.y + r.h * 0.23, 17, '#fff', w, 'left');
+  outlined(c, g.nickname, x, r.y + r.h * 0.22, 17, '#fff', w, 'left');
   drawTierBadge(c, g.tier, x + 11, r.y + r.h * 0.5, 12);
   outlined(c, tierDef(g.tier).name, x + 27, r.y + r.h * 0.5, 14, tierDef(g.tier).color, w - 27, 'left');
-  outlined(c, `R ${g.rating} · ${g.wins}승 ${g.losses}패`, x, r.y + r.h * 0.74, 12, '#ffe9a8', w, 'left');
-  outlined(c, g.source === 'online' ? '유저 고스트' : '연습 고스트', r.x + r.w - 10, r.y + r.h - 12, 9, '#b9aed8', w, 'right');
+  outlined(c, `R ${g.rating} · ${TEXT.record(g.wins, g.losses)}`, x, r.y + r.h * 0.71, FONT.body, '#ffe9a8', w, 'left');
+  outlined(c, g.source === 'online' ? TEXT.userGhost : TEXT.practiceGhost, r.x + r.w - 10, r.y + r.h - 12, FONT.label, '#b9aed8', w, 'right');
 }
 
 /** one window; candidates scroll upward through it. `pos` is a fractional index into the reel */

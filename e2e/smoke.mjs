@@ -1,6 +1,8 @@
 // Browser smoke test of the production build: node e2e/smoke.mjs (after npm run build)
 // Plays the first-minute flow by real pointer input at four viewport sizes and fails on any overlap,
 // clipped widget or console error. Screenshots go to e2e/out/.
+// It also fails on Korean anywhere on the page or canvas, and on canvas lettering that is too small
+// or squeezed sideways.
 // Supabase is always intercepted here: tests must never write to the live table.
 import { mkdirSync } from 'node:fs';
 import { chromium } from 'playwright';
@@ -13,6 +15,50 @@ mkdirSync('e2e/out', { recursive: true });
 const failures = [];
 const summary = [];
 
+const HANGUL = /[\u1100-\u11ff\u3130-\u318f\uac00-\ud7a3]/;
+/** typed into the nickname form by this test: a player's own name may be in any language */
+const TYPED = '대장 냥이';
+/** smallest lettering in virtual px (FONT.label), and how far a line may be squeezed to fit */
+const MIN_TEXT = 12;
+const MIN_FIT = 0.85;
+
+/** records every string drawn on the canvas with its size in css px and how much it was squeezed */
+const watchCanvas = () => {
+  window.__texts = {};
+  const draw = CanvasRenderingContext2D.prototype.fillText;
+  CanvasRenderingContext2D.prototype.fillText = function (text, x, y, maxWidth) {
+    const size = Number(/([\d.]+)px/.exec(this.font)[1]);
+    const css = (size * Math.hypot(this.getTransform().a, this.getTransform().b)) / Math.min(2, window.devicePixelRatio || 1);
+    const fit = maxWidth === undefined ? 1 : Math.min(1, maxWidth / this.measureText(text).width);
+    const seen = (window.__texts[text] ??= { css, fit });
+    seen.css = Math.min(seen.css, css);
+    seen.fit = Math.min(seen.fit, fit);
+    return maxWidth === undefined ? draw.call(this, text, x, y) : draw.call(this, text, x, y, maxWidth);
+  };
+};
+
+/** checks what was drawn so far on this page and returns the smallest lettering in virtual px */
+async function checkText(page, tag) {
+  const { texts, scale, dom } = await page.evaluate(() => ({
+    texts: window.__texts,
+    scale: window.__bf.view.scale,
+    dom: [document.title, document.body.textContent, ...[...document.querySelectorAll('[placeholder], [aria-label]')].map((e) => `${e.getAttribute('placeholder') ?? ''} ${e.getAttribute('aria-label') ?? ''}`)].join(' '),
+  }));
+  if (HANGUL.test(dom)) failures.push(`${tag}: Korean in the page ${dom}`);
+  if (!Object.keys(texts).length) failures.push(`${tag}: no canvas text recorded`);
+  let smallest = Infinity;
+  for (const [text, t] of Object.entries(texts)) {
+    if (HANGUL.test(text.replaceAll(TYPED, ''))) failures.push(`${tag}: Korean on the canvas "${text}"`);
+    // the single initial on a tier badge is art, sized to the badge
+    if (text.length < 2) continue;
+    const size = t.css / scale;
+    smallest = Math.min(smallest, size);
+    if (size < MIN_TEXT - 0.05) failures.push(`${tag}: "${text}" is ${size.toFixed(1)}px`);
+    if (t.fit < MIN_FIT) failures.push(`${tag}: "${text}" squeezed to ${Math.round(t.fit * 100)}%`);
+  }
+  return smallest;
+}
+
 const sizes = [[390, 844, true], [844, 390, true], [907, 510, false], [1280, 720, false], [370, 208, false]];
 for (const [w, h, touch] of sizes) {
   const tag = `${w}x${h}`;
@@ -24,11 +70,14 @@ for (const [w, h, touch] of sizes) {
     const row = { player_id: '99999999-9999-4999-8999-999999999999', nickname: 'OnlineRival', build_json: { base: 'iron', weapon1: 'axe', weapon2: 'turret', aura: 'shield' }, rating: 1000, wins: 2, losses: 2, tier: 'bronze' };
     return route.fulfill({ status: req.method() === 'POST' ? 201 : 200, headers: { 'access-control-allow-origin': '*', 'access-control-allow-headers': '*' }, contentType: 'application/json', body: req.method() === 'GET' ? JSON.stringify([row]) : '' });
   });
+  await context.addInitScript(watchCanvas);
   const page = await context.newPage();
   page.on('pageerror', (e) => failures.push(`${tag} pageerror ${e.message}`));
   page.on('console', (m) => { if (m.type() === 'error') failures.push(`${tag} console ${m.text()}`); });
   await page.goto(`http://localhost:${PORT}/`);
   await page.waitForFunction(() => window.__bf && window.__bf.widgets.length > 0);
+  let smallest = Infinity;
+  const lettering = async (name) => { smallest = Math.min(smallest, await checkText(page, `${tag} ${name}`)); };
 
   const check = async (name) => {
     await page.waitForTimeout(150);
@@ -220,6 +269,8 @@ for (const [w, h, touch] of sizes) {
   await tap('nick-random');
   if ((await nick()) === first) failures.push(`${tag} random nickname did not change`);
   await tap('nick-edit');
+  await lettering('nickname form');
+  await page.screenshot({ path: `e2e/out/${tag}-9a-nick.png` });
   await page.fill('#nick-input', '대장 냥이');
   await page.keyboard.press('Enter');
   if ((await nick()) !== '대장 냥이') failures.push(`${tag} nickname not saved`);
@@ -261,6 +312,7 @@ for (const [w, h, touch] of sizes) {
   if (!up || up.nickname !== '대장 냥이' || up.wins + up.losses !== (full ? 2 : 1) || !up.build_json?.weapon1) failures.push(`${tag} upload wrong ${JSON.stringify(up)}`);
   const season = await page.evaluate(() => window.__bf.save.season);
   if (!/^\d{4}-\d{2}$/.test(season.id) || season.peakRating < 1000) failures.push(`${tag} season not tracked ${JSON.stringify(season)}`);
+  await lettering('first visit');
   if (!full) {
     await page.reload();
     await page.waitForFunction(() => window.__bf && window.__bf.widgets.length > 0);
@@ -272,6 +324,7 @@ for (const [w, h, touch] of sizes) {
   const daily = await page.evaluate(() => ({ ...window.__bf.daily, foe: window.__bf.pvp.foe, modal: window.__bf.modal, rounds: window.__bf.match.roundsToWin }));
   if (daily.foe !== daily.nickname || daily.playing !== daily.date || daily.modal || daily.rounds !== 1) failures.push(`${tag} daily did not start ${JSON.stringify(daily)}`);
   await check('9f-daily');
+  await lettering('daily');
 
   // offline report after five hours away
   await page.evaluate(() => {
@@ -288,6 +341,7 @@ for (const [w, h, touch] of sizes) {
   await page.reload();
   await page.waitForFunction(() => window.__bf && window.__bf.modal === 'offline', null, { timeout: 8000 });
   await check('10-offline');
+  await lettering('offline report');
   const before = await page.evaluate(() => window.__bf.save);
   const report = before.pending;
   await page.reload();
@@ -298,7 +352,7 @@ for (const [w, h, touch] of sizes) {
   const times = touch ? 1 : 2;
   if (after.coins - before.coins !== report.coins * times) failures.push(`${tag} offline claim paid ${after.coins - before.coins}, report ${report.coins}x${times}`);
   if (after.pending || after.pvp.wins !== before.pvp.wins + report.wins) failures.push(`${tag} report not applied`);
-  summary.push(`${tag}: first win ${firstSec.toFixed(1)}s / box ${boxSec.toFixed(1)}s after FIGHT, retry ${retry.toFixed(2)}s`);
+  summary.push(`${tag}: first win ${firstSec.toFixed(1)}s / box ${boxSec.toFixed(1)}s after FIGHT, retry ${retry.toFixed(2)}s, smallest lettering ${smallest.toFixed(1)}px`);
   await context.close();
 }
 
@@ -311,6 +365,7 @@ for (const [w, h, touch] of sizes) {
   await context.route('https://*.supabase.co/**', (route) => route.fulfill({ status: 200, headers: { 'access-control-allow-origin': '*', 'access-control-allow-headers': '*' }, contentType: 'application/json', body: route.request().method() === 'GET' ? '[]' : '' }));
   // added once: a reload keeps what the game wrote
   await context.addInitScript(([s, now]) => { if (!localStorage.getItem('ball_forge_save_v1')) localStorage.setItem('ball_forge_save_v1', JSON.stringify({ ...s, lastSeen: now })); }, [strong, day1]);
+  await context.addInitScript(watchCanvas);
   const page = await context.newPage();
   page.on('pageerror', (e) => failures.push(`${tag} pageerror ${e.message}`));
   page.on('console', (m) => { if (m.type() === 'error') failures.push(`${tag} console ${m.text()}`); });
@@ -336,6 +391,7 @@ for (const [w, h, touch] of sizes) {
   await finish();
   const again = await state();
   if (again.coins !== won.coins || again.scrap !== won.scrap) failures.push(`${tag}: paid twice ${JSON.stringify([won, again])}`);
+  await checkText(page, tag);
   await page.clock.setFixedTime(day1 + 86400_000);
   await page.reload();
   await page.waitForFunction(() => window.__bf && window.__bf.widgets.length > 0);
@@ -346,6 +402,12 @@ for (const [w, h, touch] of sizes) {
   await page.screenshot({ path: `e2e/out/${w}x${h}-13-new-season.png` });
   const next = await state();
   if (next.cleared || next.date !== '2027-01-01' || next.nickname === again.nickname) failures.push(`${tag}: not reset the next day ${JSON.stringify(next)}`);
+  // the profile now also shows last season's best
+  await tap('forge');
+  await tap('profile');
+  await page.waitForTimeout(150);
+  await page.screenshot({ path: `e2e/out/${w}x${h}-14-season-profile.png` });
+  await checkText(page, `${tag} new season`);
   summary.push(`${tag}: ${before.date} ${before.nickname} won +60/+10 once, ${next.date} ${next.nickname}`);
   await context.close();
 }

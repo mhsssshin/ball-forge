@@ -3,6 +3,7 @@ import { BASES } from '../sim/data';
 import { ARENA, BALL_R } from '../sim/physics';
 import type { PartId, SimEvent, SimState, SlotId } from '../sim/types';
 import { INK, circle, ink, poly, star } from './shapes';
+import { TEXT } from './strings';
 
 type C = CanvasRenderingContext2D;
 export const MAX_PARTICLES = 240;
@@ -121,7 +122,7 @@ export class Fx {
       switch (e.type) {
         case 'collide': {
           const big = e.amount > 600;
-          this.bursts.push({ x: e.x, y: e.y, size: Math.min(95, 34 + e.amount * 0.07), life: 0.22, rot: Math.random() * 3, color: '#ffd23f', word: big ? '쾅!' : '' });
+          this.bursts.push({ x: e.x, y: e.y, size: Math.min(95, 34 + e.amount * 0.07), life: 0.22, rot: Math.random() * 3, color: '#ffd23f', word: big ? TEXT.fx.bigHit : '' });
           this.rings.push({ x: e.x, y: e.y, r: 70, life: 0.25, max: 0.25, color: '#ffffff' });
           this.spray(e.x, e.y, 12, 420, '#ffe27a', 'spark', 5);
           this.shake = Math.max(this.shake, Math.min(12, e.amount / 70));
@@ -144,7 +145,7 @@ export class Fx {
         case 'heal': if (e.amount >= 1) this.number(e.x, e.y - 14, `+${Math.round(e.amount)}`, '#ff8fc4', 22); break;
         case 'wall': this.spray(e.x, e.y, 5, 220, base.light, 'spark', 4); this.shake = Math.max(this.shake, 1.5); break;
         case 'explode':
-          this.bursts.push({ x: e.x, y: e.y, size: e.amount * 0.85, life: 0.34, rot: Math.random(), color: '#ff5d3a', word: e.amount >= 100 ? '펑!' : '' });
+          this.bursts.push({ x: e.x, y: e.y, size: e.amount * 0.85, life: 0.34, rot: Math.random(), color: '#ff5d3a', word: e.amount >= 100 ? TEXT.fx.blast : '' });
           this.rings.push({ x: e.x, y: e.y, r: e.amount, life: 0.4, max: 0.4, color: '#ffd23f' });
           this.spray(e.x, e.y, 22, 480, '#ff9a4d', 'chip', 10);
           this.spray(e.x, e.y, 10, 200, '#8a7ca8', 'dot', 13);
@@ -159,11 +160,11 @@ export class Fx {
           break;
         case 'beam': this.line(e.x, e.y, x2, y2, e.amount + 5, e.color ?? '#ff3df0', false); this.shake = Math.max(this.shake, 4); break;
         case 'arc': this.line(e.x, e.y, x2, y2, 5, '#f7ff5c', true); break;
-        case 'yank': this.line(e.x, e.y, x2, y2, 4, '#ff5a5a', true); this.number(e.x, e.y, '끌림!', '#ff9a9a', 20); break;
+        case 'yank': this.line(e.x, e.y, x2, y2, 4, '#ff5a5a', true); this.number(e.x, e.y, TEXT.fx.pull, '#ff9a9a', 22); break;
         case 'shot': this.spray(e.x, e.y, 5, 180, e.color ?? '#ffd23f', 'spark', 5); break;
         case 'zone': this.spray(e.x, e.y, 6, 140, e.color ?? '#e6e1f5', 'dot', 7); break;
-        case 'slow': this.number(e.x, e.y, '감속!', '#e6e1f5', 22); break;
-        case 'split': this.spray(e.x, e.y, 18, 300, '#d48bff', 'dot', 10); this.number(e.x, e.y, '분열!', '#d48bff', 28); break;
+        case 'slow': this.number(e.x, e.y, TEXT.fx.slow, '#e6e1f5', 22); break;
+        case 'split': this.spray(e.x, e.y, 18, 300, '#d48bff', 'dot', 10); this.number(e.x, e.y, TEXT.fx.split, '#d48bff', 28); break;
         case 'shield': this.rings.push({ x: e.x, y: e.y, r: 80, life: 0.3, max: 0.3, color: '#7ab8ff' }); break;
         case 'block':
           this.spray(e.x, e.y, 6, 260, '#cfe4ff', 'spark', 5);
@@ -172,21 +173,21 @@ export class Fx {
           break;
         case 'dash':
           if (e.amount) {
-            this.bursts.push({ x: e.x, y: e.y, size: 100, life: 0.3, rot: 0.4, color: '#4de1ff', word: 'RAM!' });
+            this.bursts.push({ x: e.x, y: e.y, size: 100, life: 0.3, rot: 0.4, color: '#4de1ff', word: TEXT.fx.ram });
             this.shake = Math.max(this.shake, 14); this.stop(3);
           } else {
             this.rings.push({ x: e.x, y: e.y, r: 130, life: 0.35, max: 0.35, color: '#4de1ff' });
             this.line(e.x, e.y, x2, y2, 6, '#4de1ff', false);
             this.spray(e.x, e.y, 20, 460, '#8ff0ff', 'spark', 7);
-            this.number(e.x, e.y - 40, 'DASH!', '#4de1ff', 34);
+            this.number(e.x, e.y - 40, TEXT.dash, '#4de1ff', 34);
           }
           break;
-        case 'dodge': this.number(e.x, e.y, '회피!', '#c9a8ff', 24); break;
-        case 'boost': this.spray(e.x, e.y, 14, 380, '#ff9f1c', 'spark', 6); this.number(e.x, e.y, '가속!', '#ffb347', 22); break;
-        case 'gold': this.spray(e.x, e.y, 8, 240, '#ffcf33', 'dot', 7); this.number(e.x, e.y, '+1 코인', '#ffe27a', 20); break;
-        case 'charge': this.number(e.x, e.y - 30, `차지 x${(1 + e.amount).toFixed(1)}`, '#ffd23f', 26); this.shake = Math.max(this.shake, 8); break;
+        case 'dodge': this.number(e.x, e.y, TEXT.fx.dodge, '#c9a8ff', 24); break;
+        case 'boost': this.spray(e.x, e.y, 14, 380, '#ff9f1c', 'spark', 6); this.number(e.x, e.y, TEXT.fx.boost, '#ffb347', 22); break;
+        case 'gold': this.spray(e.x, e.y, 8, 240, '#ffcf33', 'dot', 7); this.number(e.x, e.y, TEXT.fx.coin, '#ffe27a', 22); break;
+        case 'charge': this.number(e.x, e.y - 30, TEXT.fx.charge((1 + e.amount).toFixed(1)), '#ffd23f', 26); this.shake = Math.max(this.shake, 8); break;
         case 'ko':
-          this.bursts.push({ x: e.x, y: e.y, size: 130, life: 0.5, rot: 0.2, color: '#ffd23f', word: 'K.O!' });
+          this.bursts.push({ x: e.x, y: e.y, size: 130, life: 0.5, rot: 0.2, color: '#ffd23f', word: TEXT.fx.ko });
           this.spray(e.x, e.y, 40, 560, BASES[s.loadouts[e.team].base].color, 'chip', 13);
           this.shake = 16; this.stop(3);
           break;
@@ -273,9 +274,25 @@ export class Fx {
 
 const noPops = (): Record<SlotId, number> => ({ base: 0, wall: 0, aura: 0, weapon1: 0, weapon2: 0 });
 
-/** thick-outlined comic lettering */
+/**
+ * UI type sizes in virtual px. `label` is the smallest used on any screen (15.7 css px in a 907x510
+ * frame); below `display` the lettering is Arial Bold, which is much narrower and clearer than Arial Black.
+ */
+export const FONT = { label: 12, body: 13, display: 15 } as const;
+
+const fontOf = (size: number): string => (size > FONT.display
+  ? `900 ${size}px "Arial Black", system-ui, sans-serif`
+  : `bold ${size}px Arial, system-ui, sans-serif`);
+
+/**
+ * Thick-outlined comic lettering. Text wider than `maxWidth` gets a smaller size first (down to
+ * `FONT.label`) and is only then squeezed sideways.
+ */
 export function outlined(c: C, text: string, x: number, y: number, size: number, color: string, maxWidth?: number, align: CanvasTextAlign = 'center'): void {
-  c.font = `900 ${size}px "Arial Black", "Noto Sans KR", "Malgun Gothic", system-ui, sans-serif`;
+  c.font = fontOf(size);
+  if (maxWidth !== undefined) {
+    while (size > FONT.label && c.measureText(text).width > maxWidth) c.font = fontOf(size = Math.max(FONT.label, size - 1));
+  }
   c.textAlign = align;
   c.textBaseline = 'middle';
   c.lineJoin = 'round';

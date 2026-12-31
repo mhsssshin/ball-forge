@@ -71,7 +71,7 @@ for (const [name, W, H] of [['ball-forge.webp', 480, 480], ['ball-forge-wide.web
     P.drawTierBadge(c, 'gold', -176, 146, 30);
     P.drawTierBadge(c, 'master', 180, 82, 30);
     c.restore();
-    F.outlined(c, '고스트 PvP · 6티어', W / 2, H * 0.94, H * 0.055, '#ffffff', W - 20);
+    F.outlined(c, 'GHOST PvP · 6 TIERS', W / 2, H * 0.94, H * 0.055, '#ffffff', W - 20);
     F.outlined(c, 'BALL FORGE', W / 2, H * 0.11, H * 0.12, '#ffd23f', W - 20);
     return cv.toDataURL('image/webp', 0.86);
   }, [W, H]);
