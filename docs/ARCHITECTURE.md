@@ -39,6 +39,7 @@ src/
       wallArt.ts      # 벽 파츠 20종 아이콘, 장판, 투사체
       icons.ts        # 모든 파츠 아이콘
       scene.ts · arena.ts · fx.ts · layout.ts · screens.ts · ui.ts
+      strings.ts      # 캔버스에 보이는 모든 영어 문구 (파츠·챔피언 이름은 data.ts, 로딩·폼·실패 패널은 index.html)
     audio/sfx.ts
   platform/           # crazygames.ts, storage.ts, ghosts.ts
 supabase/ball_forge_ghosts.sql
