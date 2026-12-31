@@ -13,7 +13,7 @@ mkdirSync('e2e/out', { recursive: true });
 const failures = [];
 const summary = [];
 
-const sizes = [[390, 844, true], [844, 390, true], [1280, 720, false], [370, 208, false]];
+const sizes = [[390, 844, true], [844, 390, true], [907, 510, false], [1280, 720, false], [370, 208, false]];
 for (const [w, h, touch] of sizes) {
   const tag = `${w}x${h}`;
   const context = await browser.newContext({ viewport: { width: w, height: h }, hasTouch: touch });
@@ -63,14 +63,38 @@ for (const [w, h, touch] of sizes) {
     await page.mouse.up();
   };
 
+  // the ability cells lie inside the player panel, apart from each other
+  const checkAbilities = async (name) => {
+    const { cells, panel } = await page.evaluate(() => ({ cells: window.__bf.abilities.player.map((a) => a.rect), panel: window.__bf.widgets.find((x) => x.id === 'player') }));
+    cells.forEach((c, i) => {
+      if (c.x < panel.x || c.y < panel.y || c.x + c.w > panel.x + panel.w + 0.5 || c.y + c.h > panel.y + panel.h + 0.5) failures.push(`${tag} ${name}: ability ${i} leaves the panel`);
+      for (const d of cells.slice(i + 1)) if (c.x < d.x + d.w - 0.5 && d.x < c.x + c.w - 0.5 && c.y < d.y + d.h - 0.5 && d.y < c.y + c.h - 0.5) failures.push(`${tag} ${name}: ability ${i} overlaps another`);
+    });
+  };
+
   await check('1-intro');
   const t0 = Date.now();
   await tap('fight');
+  // the first opponent is weaker: 55 of the usual 79 hp (read while aiming; the attract fight behind FIGHT! is already hurt)
+  const foeHp = await page.evaluate(() => window.__bf.match.hp[1]);
+  if (foeHp !== 55) failures.push(`${tag} first opponent has ${foeHp} hp`);
   await check('2-aim');
   await dragAim();
   const phase = await page.evaluate(() => window.__bf.match.phase);
   if (phase !== 'clash') failures.push(`${tag} drag did not launch (${phase})`);
-  await page.waitForTimeout(1800);
+  // the starter weapons must report going off, and a gauge must be seen part way
+  const seen = await page.evaluate(() => new Promise((ok) => {
+    const out = { last: null, popped: false, partial: false };
+    const t = setInterval(() => {
+      const a = window.__bf.abilities;
+      out.last ??= a.last;
+      out.popped ||= a.player.some((p) => p.pop > 0);
+      out.partial ||= a.player.some((p) => p.cd01 > 0 && p.cd01 < 1);
+    }, 30);
+    setTimeout(() => { clearInterval(t); ok(out); }, 1800);
+  }));
+  if (!seen.last || !seen.popped || !seen.partial) failures.push(`${tag} ability bar not alive ${JSON.stringify(seen)}`);
+  await checkAbilities('3-clash');
   await page.screenshot({ path: `e2e/out/${tag}-3-clash.png` });
   await page.waitForFunction(() => window.__bf.modal === 'result', null, { timeout: 45000 });
   const firstSec = (Date.now() - t0) / 1000;
@@ -78,6 +102,9 @@ for (const [w, h, touch] of sizes) {
   if (won !== 1) failures.push(`${tag} first fight was not won`);
   await check('4-result');
   await tap('result-box');
+  await page.waitForFunction(() => window.__bf.modal === 'box');
+  const boxSec = (Date.now() - t0) / 1000;
+  if (boxSec > 30) failures.push(`${tag} first box opened after ${boxSec}s`);
   await check('5-box');
   await tap('equip-fight');
   const wall = await page.evaluate(() => window.__bf.save.wall);
@@ -219,7 +246,7 @@ for (const [w, h, touch] of sizes) {
   const times = touch ? 1 : 2;
   if (after.coins - before.coins !== report.coins * times) failures.push(`${tag} offline claim paid ${after.coins - before.coins}, report ${report.coins}x${times}`);
   if (after.pending || after.pvp.wins !== before.pvp.wins + report.wins) failures.push(`${tag} report not applied`);
-  summary.push(`${tag}: first win ${firstSec.toFixed(1)}s after FIGHT, retry ${retry.toFixed(2)}s`);
+  summary.push(`${tag}: first win ${firstSec.toFixed(1)}s / box ${boxSec.toFixed(1)}s after FIGHT, retry ${retry.toFixed(2)}s`);
   await context.close();
 }
 

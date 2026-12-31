@@ -41,12 +41,23 @@ export function battleLayout(v: View): BattleLayout {
     enemy: r(8, 8, W - 16, 68),
     prev: r(8, 82, 48, 48), stage: r(62, 82, W - 124, 48), next: r(W - 56, 82, 48, 48),
     arena: r((W - size) / 2, ay, size, size),
-    player: r(8, H - 154, W - 16, 74),
+    player: r(8, H - 154, W - 16, 80),
     mode: r(8, H - 70, 96, 60),
     pvp: r(110, H - 70, 108, 60),
     forge: r(224, H - 70, W - 294, 60),
     sound: r(W - 64, H - 70, 56, 60),
   };
+}
+
+/** the five ability icons inside a fighter panel, under the hp bar: base, wall, body, weapon 1, weapon 2 */
+export function abilityCells(panel: Rect): Rect[] {
+  const tall = panel.h > 90;
+  const width = Math.min(panel.w - 12, 220);
+  const step = width / 5;
+  const size = Math.min(28, step, tall ? 28 : panel.h - 50);
+  const y = tall ? panel.y + 60 : panel.y + 48;
+  const x = panel.x + (panel.w - width) / 2;
+  return Array.from({ length: 5 }, (_, i) => r(x + step * i + (step - size) / 2, y, size, size));
 }
 
 export interface ForgeLayout { title: Rect; profile: Rect; wallet: Rect; preview: Rect; slots: Rect[]; tabs: Rect[]; grid: Rect; cols: number; info: Rect; upScrap: Rect; upCoins: Rect; box: Rect; pvp: Rect; back: Rect }

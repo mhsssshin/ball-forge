@@ -1,15 +1,15 @@
 /** battle HUD, forge (workshop) and the dialogs; reads app state and reports taps through `App` */
 import { AURA_IDS, BASES, BASE_IDS, CHAMPIONS, MAX_LEVEL, WALL_IDS, WEAPON_IDS, categoryOf, champion, partDef, type Category } from '../sim/data';
 import type { Ghost } from '../sim/ghost';
-import { BOX_COST, canOpenBox, levelOf, playerLoadout, upgradeCost, type BoxResult, type OfflineReport, type PvpReward } from '../sim/meta';
+import { BOX_COST, canOpenBox, isFirstFight, levelOf, playerLoadout, upgradeCost, type BoxResult, type OfflineReport, type PvpReward } from '../sim/meta';
 import { tierDef, tierIndex, type TierId } from '../sim/rank';
-import { maxHpOf } from '../sim/physics';
-import type { Loadout, MatchState, PartId, SaveData, SlotId } from '../sim/types';
+import { cooldown01, maxHpOf } from '../sim/physics';
+import type { MatchState, PartId, SaveData, SimState, SlotId, Team } from '../sim/types';
 import { IDLE_AURA, drawAura } from './auraArt';
 import { drawBall } from './balls';
-import { outlined } from './fx';
+import { ABILITY_SLOTS, POP_SEC, outlined, type Fx } from './fx';
 import { drawPartIcon } from './icons';
-import { battleLayout, forgeLayout, gridCards, modalLayout, type Rect, type View } from './layout';
+import { abilityCells, battleLayout, forgeLayout,gridCards, modalLayout, type Rect, type View } from './layout';
 import { drawRankGauge, drawReel, drawTierBadge, tierFrame } from './pvpArt';
 import { INK, circle, ink } from './shapes';
 import { box, type Ui } from './ui';
@@ -82,17 +82,44 @@ function emptyMark(c: C, x: number, y: number, r: number): void {
   c.restore();
 }
 
-/** the five equipped parts in one row */
-function partRow(c: C, x: number, y: number, w: number, s: number, parts: (PartId | null)[]): void {
-  const step = w / parts.length;
-  parts.forEach((id, i) => {
-    const cx = x + step * i + step / 2;
-    if (id) drawPartIcon(c, id, cx, y, s);
-    else emptyMark(c, cx, y, s * 0.7);
+/**
+ * The five equipped parts with their real cooldowns: a dark sweep covers what is still charging,
+ * a bright rim means ready, and the icon pops when the part goes off. `mine` draws it louder.
+ */
+function abilityBar(c: C, r: Rect, s: SimState, team: Team, fx: Fx, mine: boolean): void {
+  const l = s.loadouts[team];
+  abilityCells(r).forEach((cell, i) => {
+    const slot = ABILITY_SLOTS[i];
+    const id = l[slot];
+    const cx = cell.x + cell.w / 2, cy = cell.y + cell.h / 2, R = cell.w / 2;
+    if (!id) return emptyMark(c, cx, cy, R * 0.7);
+    const ready = cooldown01(s, team, slot);
+    const pop = fx.pops[team][slot] / POP_SEC;
+    c.save();
+    c.translate(cx, cy);
+    c.scale(1 + pop * (mine ? 0.3 : 0.15), 1 + pop * (mine ? 0.3 : 0.15));
+    circle(c, 0, 0, R); c.fillStyle = '#1b1430'; c.fill();
+    drawPartIcon(c, id, 0, 0, R * 0.78);
+    if (ready < 1) {
+      c.beginPath(); c.moveTo(0, 0); c.arc(0, 0, R, -Math.PI / 2 + ready * Math.PI * 2, Math.PI * 1.5); c.closePath();
+      c.fillStyle = '#0b0712b8'; c.fill();
+    }
+    circle(c, 0, 0, R);
+    c.lineWidth = mine ? 2 : 1.5;
+    c.strokeStyle = ready >= 1 ? (mine ? '#fff6a8' : '#ffb3bf') : '#5b4a86';
+    c.stroke();
+    c.restore();
+    if (pop > 0) {
+      c.globalAlpha = pop;
+      circle(c, cx, cy, R + (1 - pop) * (mine ? 9 : 5)); c.lineWidth = mine ? 3 : 2; c.strokeStyle = partDef(id).color; c.stroke();
+      c.globalAlpha = 1;
+    }
   });
 }
 
-function fighterPanel(c: C, r: Rect, name: string, l: Loadout, hp: number, max: number, wins: number, need: number, color: string, tier: TierId | null): void {
+function fighterPanel(c: C, r: Rect, name: string, s: SimState, team: Team, fx: Fx, wins: number, need: number, color: string, tier: TierId | null): void {
+  const { hp } = s.balls[team];
+  const max = maxHpOf(s.loadouts[team]);
   box(c, r, '#2c2342');
   if (tier) {
     tierFrame(c, r, tier, 2, 3);
@@ -107,24 +134,23 @@ function fighterPanel(c: C, r: Rect, name: string, l: Loadout, hp: number, max: 
   c.fillStyle = color; c.fillRect(bar.x + 2, bar.y + 2, (bar.w - 4) * f, bar.h - 4);
   c.fillStyle = '#ffffff55'; c.fillRect(bar.x + 2, bar.y + 2, (bar.w - 4) * f, 4);
   outlined(c, `${Math.ceil(hp)} / ${max}`, bar.x + bar.w / 2, bar.y + bar.h / 2 + 1, 13, '#fff', bar.w);
-  const tall = r.h > 90;
-  const s = Math.min(tall ? 17 : r.h > 70 ? 11 : 10, (r.w - 16) / 10 - 1);
-  partRow(c, r.x + 8, tall ? r.y + 74 : r.y + r.h - 14, Math.min(r.w - 16, tall ? r.w - 16 : 220), s, [l.base, l.wall, l.aura, l.weapon1, l.weapon2]);
-  if (tall) outlined(c, '베 · 벽 · 몸 · 무1 · 무2', r.x + r.w / 2, r.y + 100, 10, '#b9aed8', r.w - 12);
+  abilityBar(c, r, s, team, fx, team === 0);
+  if (r.h > 90) outlined(c, '베 · 벽 · 몸 · 무1 · 무2', r.x + r.w / 2, r.y + 100, 10, '#b9aed8', r.w - 12);
 }
 
-export function drawBattleHud(c: C, v: View, ui: Ui, app: App): void {
+export function drawBattleHud(c: C, v: View, ui: Ui, app: App, fx: Fx): void {
   const L = battleLayout(v);
   const { match: m, save } = app;
-  const [a, b] = m.sim.balls;
-  const [pl, el] = m.sim.loadouts;
+  const [pl] = m.sim.loadouts;
   const champ = champion(save.stage);
   if (!app.intro) ui.region('arena', L.arena); // during the intro FIGHT! sits on the arena
   ui.region('player', L.player);
   ui.region('enemy', L.enemy);
   const foe = app.foe;
-  fighterPanel(c, L.player, `나 · ${BASES[pl.base].ko}`, pl, a.hp, maxHpOf(pl), m.wins[0], m.roundsToWin, '#4de1ff', save.pvp.tier);
-  fighterPanel(c, L.enemy, foe ? foe.nickname : champ.name, el, b.hp, maxHpOf(el), m.wins[1], m.roundsToWin, '#ff4d6a', foe?.tier ?? null);
+  fighterPanel(c, L.player, `나 · ${BASES[pl.base].ko}`, m.sim, 0, fx, m.wins[0], m.roundsToWin, '#4de1ff', save.pvp.tier);
+  fighterPanel(c, L.enemy, foe ? foe.nickname : champ.name, m.sim, 1, fx, m.wins[1], m.roundsToWin, '#ff4d6a', foe?.tier ?? null);
+  // the first fight is always a single round
+  const first = !foe && isFirstFight(save);
   // a ghost match cannot be walked away from until it is decided
   const ranked = !!foe && m.phase !== 'matchEnd';
   const locked = (m.phase === 'clash' && !app.intro) || ranked;
@@ -137,7 +163,7 @@ export function drawBattleHud(c: C, v: View, ui: Ui, app: App): void {
   const value = foe ? `R ${foe.rating}` : `${save.stage}/${CHAMPIONS.length}`;
   if (L.stage.w < 130) { outlined(c, title, sx, sy - 8, 12, '#fff', L.stage.w - 8); outlined(c, value, sx, sy + 9, 17, '#ffd23f', L.stage.w - 8); }
   else outlined(c, `${title} ${value}`, sx, sy, 18, '#ffd23f', L.stage.w - 10);
-  ui.button(c, 'mode', L.mode, save.quick ? '빠른 1판' : '3선승', () => app.toggleMode(), { size: 16, disabled: locked || !!foe, fill: '#3f6a9a' });
+  ui.button(c, 'mode', L.mode, save.quick || first ? '빠른 1판' : '3선승', () => app.toggleMode(), { size: 16, disabled: locked || !!foe || first, fill: '#3f6a9a' });
   ui.button(c, 'pvp', L.pvp, 'PvP', () => app.openPvp(), { size: 24, disabled: ranked, fill: '#8a3fc4', sub: `R ${save.pvp.rating}` });
   ui.button(c, 'forge', L.forge, '정비소', () => app.openForge(), { size: 20, disabled: ranked, fill: '#d0662c', sub: canOpenBox(save) ? '상자 가능!' : undefined });
   ui.button(c, 'sound', L.sound, save.muted ? '소리 꺼짐' : '소리', () => app.toggleMute(), { size: 14 });

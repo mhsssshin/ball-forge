@@ -1,18 +1,18 @@
 import { DT, GAME_ID, TEST_HOOK } from './config';
 import { play, setMuted, unlockAudio, type Sound } from './game/audio/sfx';
 import { drawBackdrop } from './game/render/arena';
-import { Fx, outlined } from './game/render/fx';
-import { CARD_GAP, CARD_H, battleLayout, computeView, forgeLayout, type View } from './game/render/layout';
+import { ABILITY_SLOTS, Fx, POP_SEC, outlined } from './game/render/fx';
+import { CARD_GAP, CARD_H, abilityCells, battleLayout,computeView, forgeLayout, type View } from './game/render/layout';
 import { drawScene } from './game/render/scene';
 import { circle, ink, poly } from './game/render/shapes';
 import { tierFrame } from './game/render/pvpArt';
 import { AUTO_FIGHT_SECONDS, SPIN_SECONDS, drawBattleHud, drawForge, drawModal, drawTierCard, idsFor, reelPos, type App, type Modal } from './game/render/screens';
 import { Ui } from './game/render/ui';
-import { categoryOf, champion, partDef } from './game/sim/data';
+import { categoryOf, partDef } from './game/sim/data';
 import { ghostLoadout, pickGhost, type Ghost } from './game/sim/ghost';
 import { AIM_TICKS, createMatch, launch, stepMatch } from './game/sim/match';
-import { applyMatchResult, applyPvpResult, claimOffline, equip,openBox, playerLoadout, slotFor, unequip, upgrade } from './game/sim/meta';
-import { ARENA, hashSim } from './game/sim/physics';
+import { applyMatchResult, applyPvpResult, campaignMatch, claimOffline, equip, openBox,playerLoadout, slotFor, unequip, upgrade } from './game/sim/meta';
+import { ARENA, cooldown01, hashSim } from './game/sim/physics';
 import { makeRng } from './game/sim/rng';
 import type { MatchState, PartId, SimEvent, SlotId } from './game/sim/types';
 import { platform } from './platform/crazygames';
@@ -75,12 +75,12 @@ const persist = (): void => {
 
 function newMatch(): MatchState {
   matchSeed = (Math.imul(matchSeed, 1664525) + 1013904223) >>> 0;
-  return createMatch(playerLoadout(save), champion(save.stage).loadout, matchSeed, save.quick ? 1 : 3);
+  return campaignMatch(save, matchSeed);
 }
 
 /** the attract fight shown behind the FIGHT! button */
 function demoMatch(): MatchState {
-  const m = createMatch(playerLoadout(save), champion(save.stage).loadout, matchSeed++);
+  const m = campaignMatch(save, matchSeed++);
   launch(m, -Math.PI / 2);
   return m;
 }
@@ -393,7 +393,7 @@ function render(): void {
   else {
     const a = battleLayout(view).arena;
     drawScene(c, app.match.sim, fx, a, clock);
-    drawBattleHud(c, view, ui, app);
+    drawBattleHud(c, view, ui, app, fx);
     if (app.intro || app.foe) tierFrame(c, a, save.pvp.tier, 4, 1);
     if (app.intro) {
       drawTierCard(c, ui, { x: a.x + a.w * 0.07, y: a.y + a.h * 0.24, w: a.w * 0.86, h: 58 }, app);
@@ -578,6 +578,12 @@ async function boot(): Promise<void> {
       return { phase: m.phase, winner: m.winner, wins: [...m.wins], tick: m.sim.tick, hp: [m.sim.balls[0].hp, m.sim.balls[1].hp], hash: hashSim(m.sim) };
     },
     get view() { return { ...view }; },
+    /** the player's ability bar: real cooldown 0..1, pop 0..1, the cell on screen and the last part that went off */
+    get abilities() {
+      const s = app.match.sim;
+      const cells = abilityCells(battleLayout(view).player);
+      return { last: fx.lastProc[0], player: ABILITY_SLOTS.map((slot, i) => ({ slot, part: s.loadouts[0][slot], cd01: cooldown01(s, 0, slot), pop: fx.pops[0][slot] / POP_SEC, rect: cells[i] })) };
+    },
     get pvp() { return { foe: app.foe?.nickname ?? null, target: app.modal?.kind === 'roulette' ? app.modal.reel[app.modal.reel.length - 1].nickname : null, locked: app.modal?.kind === 'roulette' && app.modal.lock >= 0, nickname: ghosts.nickname, net: ghosts.status, pool: ghosts.pool().length }; },
     get widgets() { return ui.widgets.map((w) => ({ id: w.id, layer: w.layer, enabled: !!w.tap, ...w.rect })); },
     launch: (angle: number) => launch(app.match, angle),

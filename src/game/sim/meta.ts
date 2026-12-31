@@ -1,10 +1,10 @@
 /** coins, part boxes, scrap upgrades, stage unlocks, ghost PvP rewards and the offline defence. Time is always passed in. */
-import { ALL_IDS, AURA_IDS, BASE_IDS, CHAMPIONS, MAX_LEVEL, WALL_IDS, WEAPON_IDS, categoryOf } from './data';
+import { ALL_IDS, AURA_IDS, BASE_IDS, CHAMPIONS, MAX_LEVEL, WALL_IDS, WEAPON_IDS, categoryOf, champion } from './data';
 import { SEED_GHOSTS, cleanNickname, ghostLoadout, pickGhost, type Ghost } from './ghost';
 import { createMatch, runMatch } from './match';
 import { K_DEFENSE, TIERS, applyBattle, clampRating, defaultRank, resolveTier, tierDef, tierIndex, type RankState, type TierId } from './rank';
 import { int, makeRng, next } from './rng';
-import type { AuraId, BaseId, Loadout, OfflineReport, PartId, SaveData, SlotId, WallId, WeaponId } from './types';
+import type { AuraId, BaseId, Loadout, MatchState, OfflineReport, PartId, SaveData, SlotId, WallId, WeaponId } from './types';
 
 export type { OfflineReport } from './types';
 
@@ -103,6 +103,22 @@ export const playerLoadout = (s: SaveData): Loadout => ({
   levels: { base: levelOf(s, s.base), weapon1: levelOf(s, s.weapon1), weapon2: levelOf(s, s.weapon2), aura: levelOf(s, s.aura), wall: levelOf(s, s.wall) },
   hpScale: 1, dmgScale: 1,
 });
+
+/** the first opponent's max hp, as a share of the champion's usual value, until the first win */
+export const FIRST_FIGHT_HP = 0.7;
+
+/** no campaign win yet: the fight that has to be won, and its box opened, inside the first 30 s */
+export const isFirstFight = (s: SaveData): boolean => s.wins === 0 && s.stage === 1;
+
+/** the champion of the chosen stage as it is fought right now */
+export function campaignFoe(s: SaveData): Loadout {
+  const l = champion(s.stage).loadout;
+  return isFirstFight(s) ? { ...l, hpScale: l.hpScale * FIRST_FIGHT_HP } : l;
+}
+
+/** a champion match; the first one is a single round whatever the mode says. Ghost matches do not use this. */
+export const campaignMatch = (s: SaveData, seed: number): MatchState =>
+  createMatch(playerLoadout(s), campaignFoe(s), seed, isFirstFight(s) || s.quick ? 1 : 3);
 
 /** the slot a part goes into when none is named */
 export const slotFor = (id: PartId, preferred?: SlotId): SlotId => {

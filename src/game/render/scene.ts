@@ -5,14 +5,29 @@ import type { SimState } from '../sim/types';
 import { drawArena } from './arena';
 import { drawAura, type AuraState } from './auraArt';
 import { drawBall } from './balls';
-import type { Fx } from './fx';
-import { outlined } from './fx';
+import { ABILITY_SLOTS, FLOAT_SEC, outlined, type Fx } from './fx';
+import { drawPartIcon } from './icons';
 import type { Rect } from './layout';
 import { INK, circle, ink } from './shapes';
 import { drawProjectile, drawZone } from './wallArt';
 import { drawWeapon } from './weaponArt';
 
 type C = CanvasRenderingContext2D;
+
+/** which of the player's parts just went off: a small icon under the ball, above it near the floor */
+function drawFloats(c: C, s: SimState, fx: Fx): void {
+  const b = s.balls[0];
+  if (b.hp <= 0) return;
+  for (const f of fx.floats) {
+    const rise = (1 - f.life / FLOAT_SEC) * 8;
+    const x = Math.max(22, Math.min(ARENA - 22, b.x + (ABILITY_SLOTS.indexOf(f.slot) - 2) * 42));
+    const y = b.y + b.r + 80 > ARENA ? b.y - b.r - 72 - rise : b.y + b.r + 34 - rise;
+    c.globalAlpha = Math.min(1, f.life * 5);
+    circle(c, x, y, 20); ink(c, '#2c2342', 3);
+    drawPartIcon(c, f.part, x, y, 15);
+    c.globalAlpha = 1;
+  }
+}
 
 export function drawScene(c: C, s: SimState, fx: Fx, rect: Rect, t: number): void {
   const k = rect.w / (ARENA + 28);
@@ -69,6 +84,7 @@ export function drawScene(c: C, s: SimState, fx: Fx, rect: Rect, t: number): voi
     if (b.team === 0 && !b.decoy) outlined(c, 'YOU', b.x, y - 13, 19, '#4de1ff');
   }
   for (const p of s.projectiles) drawProjectile(c, p, t);
+  drawFloats(c, s, fx);
   fx.draw(c);
   c.restore();
   c.restore();
