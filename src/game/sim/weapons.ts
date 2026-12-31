@@ -1,6 +1,6 @@
 /** the two weapon slots and every flying projectile */
 import { DT } from '../../config';
-import { ARENA, damage, emit, foeOf, heal, knock, lvOf, near, segHit, slow, yank } from './core';
+import { ARENA, damage, emit, foeOf, heal, knock, lvOf, near, passiveProc, proc, segHit, slow, yank } from './core';
 import { WEAPONS, type WeaponDef } from './data';
 import type { BallEntity, Projectile, SimState, Team, WeaponId } from './types';
 
@@ -29,6 +29,12 @@ export function shoot(s: SimState, team: Team, kind: Projectile['kind'], x: numb
 /** how far a thrusting weapon reaches at this point of its stroke (0.35..1) */
 export const thrustAt = (timer: number, spin: number): number => 0.35 + 0.65 * Math.abs(Math.sin(timer * spin));
 
+/** seconds between two activations of the weapon `w` on this ball right now */
+export function weaponCooldown(s: SimState, me: BallEntity, w: WeaponDef): number {
+  const aura = s.loadouts[me.team].aura;
+  return w.cd * (aura === 'berserk' && me.hp <= me.maxHp * 0.5 ? 0.6 : aura === 'resonance' ? 0.9 : 1);
+}
+
 function updateSlot(s: SimState, me: BallEntity, i: 0 | 1, id: WeaponId): void {
   const l = s.loadouts[me.team];
   const w = WEAPONS[id];
@@ -36,8 +42,8 @@ function updateSlot(s: SimState, me: BallEntity, i: 0 | 1, id: WeaponId): void {
   const mul = lvOf(s, me.team, i === 0 ? 'weapon1' : 'weapon2');
   const foes = s.balls.filter((b) => b.team !== me.team && b.hp > 0);
   const foe = s.balls[foeOf(me.team)];
-  const haste = l.aura === 'berserk' && me.hp <= me.maxHp * 0.5 ? 0.6 : l.aura === 'resonance' ? 0.9 : 1;
-  const cd = w.cd * haste;
+  const cd = weaponCooldown(s, me, w);
+  const slot = i === 0 ? 'weapon1' : 'weapon2';
   const aim = Math.atan2(foe.y - me.y, foe.x - me.x);
   // two aimed weapons sit side by side; two orbiting weapons turn against each other
   const side = l.weapon2 ? (i === 0 ? -0.5 : 0.5) : 0;
@@ -56,6 +62,7 @@ function updateSlot(s: SimState, me: BallEntity, i: 0 | 1, id: WeaponId): void {
         strike(s, me, t, w, mul, w.dmg * mul * (1 + (w.ramp ?? 0) * st.stacks));
         if (w.ramp) st.stacks = Math.min(8, st.stacks + 1);
         st.cd = cd;
+        proc(s, me.team, slot);
         break;
       }
       break;
@@ -68,14 +75,14 @@ function updateSlot(s: SimState, me: BallEntity, i: 0 | 1, id: WeaponId): void {
       const len = me.r + w.reach * (swing ? 1 : thrustAt(st.timer, w.spin!));
       const c = Math.cos(st.angle), sn = Math.sin(st.angle);
       const t = foes.find((f) => segHit(me.x + c * me.r, me.y + sn * me.r, me.x + c * len, me.y + sn * len, f, w.width));
-      if (t) { strike(s, me, t, w, mul, w.dmg * mul); st.cd = cd; }
+      if (t) { strike(s, me, t, w, mul, w.dmg * mul); st.cd = cd; proc(s, me.team, slot); }
       break;
     }
     case 'ring': {
       st.angle += DT * w.spin! * turn;
       if (st.cd > 0) break;
       const t = foes.find((f) => near(f, me.x, me.y, me.r + w.reach));
-      if (t) { strike(s, me, t, w, mul, w.dmg * mul); st.cd = cd; }
+      if (t) { strike(s, me, t, w, mul, w.dmg * mul); st.cd = cd; proc(s, me.team, slot); }
       break;
     }
     case 'gun': {
@@ -88,7 +95,8 @@ function updateSlot(s: SimState, me: BallEntity, i: 0 | 1, id: WeaponId): void {
       for (let k = 0; k < n; k++) {
         shoot(s, me.team, id, mx, my, dir + (k - (n - 1) / 2) * (w.spread ?? 0), w.speed!, w.width, w.dmg * mul, w.life!, { pierce: !!w.pierce, bounce: w.bounce ?? 0, turnAt: w.turnAt ?? 0 });
       }
-      emit(s, 'shot', mx, my, me.team, 0, { color: w.color });
+      emit(s, 'shot', mx, my, me.team, 0, { color: w.color, part: id, slot });
+      proc(s, me.team, slot);
       break;
     }
     case 'beam': {
@@ -98,7 +106,8 @@ function updateSlot(s: SimState, me: BallEntity, i: 0 | 1, id: WeaponId): void {
       const mx = me.x + Math.cos(st.angle) * (me.r + 10), my = me.y + Math.sin(st.angle) * (me.r + 10);
       const dir = Math.atan2(foe.y - my, foe.x - mx);
       const x2 = mx + Math.cos(dir) * w.reach, y2 = my + Math.sin(dir) * w.reach;
-      emit(s, 'beam', mx, my, me.team, w.width, { x2, y2, color: w.color });
+      emit(s, 'beam', mx, my, me.team, w.width, { x2, y2, color: w.color, part: id, slot });
+      proc(s, me.team, slot);
       for (const f of foes) if (segHit(mx, my, x2, y2, f, w.width)) strike(s, me, f, w, mul, w.dmg * mul);
       break;
     }
@@ -106,7 +115,8 @@ function updateSlot(s: SimState, me: BallEntity, i: 0 | 1, id: WeaponId): void {
       st.angle += DT * w.spin! * turn;
       if (st.timer < cd) break;
       st.timer = 0;
-      emit(s, 'pulse', me.x, me.y, me.team, w.reach, { color: w.color });
+      emit(s, 'pulse', me.x, me.y, me.team, w.reach, { color: w.color, part: id, slot });
+      proc(s, me.team, slot);
       for (const f of foes) if (near(f, me.x, me.y, w.reach)) strike(s, me, f, w, mul, w.dmg * mul, 'effect');
       break;
     }
@@ -116,7 +126,8 @@ function updateSlot(s: SimState, me: BallEntity, i: 0 | 1, id: WeaponId): void {
       if (st.timer < cd && st.bumps < 4 && !(st.timer >= cd * 0.65 && close)) break;
       st.timer = 0;
       st.bumps = 0;
-      emit(s, 'explode', me.x, me.y, me.team, w.reach);
+      emit(s, 'explode', me.x, me.y, me.team, w.reach, { part: id, slot });
+      proc(s, me.team, slot);
       for (const f of foes) if (near(f, me.x, me.y, w.reach)) strike(s, me, f, w, mul, w.dmg * mul, 'effect');
       break;
     }
@@ -157,11 +168,13 @@ export function updateProjectiles(s: SimState): void {
           // bounced straight back and now ours
           p.team = t.team; p.vx = -p.vx; p.vy = -p.vy; p.life = Math.max(p.life, 0.8); p.spent = false; p.turnAt = 0;
           emit(s, 'block', p.x, p.y, t.team, 0);
+          passiveProc(s, t.team, 'aura');
           break;
         }
         if (aura === 'magnet') {
           heal(s, t, 2 * lvOf(s, t.team, 'aura'));
           emit(s, 'block', p.x, p.y, t.team, 0);
+          passiveProc(s, t.team, 'aura');
           dead = true;
           break;
         }

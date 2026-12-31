@@ -50,6 +50,8 @@ export interface BallEntity {
   auraCd: number;
   contactCd: number;
   wallCd: number;
+  /** seconds before a passive base / body part may report another activation; presentation only */
+  baseProc: number; auraProc: number;
   poisonT: number; poisonDps: number;
   burnT: number; burnDps: number;
   dotTick: number;
@@ -89,7 +91,9 @@ export interface Zone {
 
 export type SimEventType =
   | 'collide' | 'hit' | 'dot' | 'wall' | 'explode' | 'pulse' | 'shot' | 'beam' | 'arc' | 'zone' | 'yank'
-  | 'split' | 'charge' | 'heal' | 'shield' | 'block' | 'dodge' | 'slow' | 'boost' | 'gold' | 'ko' | 'launch' | 'roundEnd' | 'matchEnd';
+  | 'split' | 'charge' | 'heal' | 'shield' | 'block' | 'dodge' | 'slow' | 'boost' | 'gold' | 'ko' | 'launch' | 'roundEnd' | 'matchEnd'
+  /** an equipped part went off; carries `part` and `slot` */
+  | 'proc';
 
 export interface SimEvent {
   type: SimEventType;
@@ -99,6 +103,8 @@ export interface SimEvent {
   /** end point of beams and arcs */
   x2?: number; y2?: number;
   color?: string;
+  part?: PartId;
+  slot?: SlotId;
 }
 
 export interface SimState {

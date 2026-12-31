@@ -4,7 +4,7 @@
  */
 import { DT } from '../../config';
 import { updateAura } from './auras';
-import { ARENA, BALL_R, damage, emit, foeOf, knock, lvOf, maxHpOf, offAxis, retune } from './core';
+import { ARENA, BALL_R, damage, emit, foeOf, knock, lvOf, maxHpOf, offAxis, passiveProc, retune } from './core';
 import { BASES, WEAPONS } from './data';
 import { makeRng } from './rng';
 import { updateProjectiles, updateWeapons } from './weapons';
@@ -13,7 +13,8 @@ import type { BallEntity, Loadout, SimState, Team, WeaponState } from './types';
 
 export * from './core';
 export { AURA_REACH, updateAura } from './auras';
-export { MAX_PROJECTILES, thrustAt, updateProjectiles, updateWeapons } from './weapons';
+export { MAX_PROJECTILES, thrustAt, updateProjectiles, updateWeapons, weaponCooldown } from './weapons';
+export { cooldown01 } from './cooldown';
 export { MAX_ZONES_PER_KIND, onWall, updateZones } from './walls';
 
 const slotState = (l: Loadout, i: 0 | 1, facing: number): WeaponState => {
@@ -28,7 +29,7 @@ export function makeBall(team: Team, l: Loadout, x: number, y: number): BallEnti
   return {
     team, decoy: false, x, y, vx: 0, vy: 0, r: BALL_R, mass: BASES[l.base].mass, hp, maxHp: hp, shield: 0,
     slots: [slotState(l, 0, facing), slotState(l, 1, facing)],
-    auraT: 0, auraCd: 0, contactCd: 0, wallCd: 0, poisonT: 0, poisonDps: 0, burnT: 0, burnDps: 0, dotTick: 0,
+    auraT: 0, auraCd: 0, contactCd: 0, wallCd: 0, baseProc: 0, auraProc: 0, poisonT: 0, poisonDps: 0, burnT: 0, burnDps: 0, dotTick: 0,
     slowT: 0, boostT: 0, charge: 0, calm: 0, life: 0,
   };
 }
@@ -93,8 +94,8 @@ export function collide(s: SimState, a: BallEntity, b: BallEntity): boolean {
     const dealt = damage(s, att.team, def, raw, 'collide');
     if (def.decoy) return;
     const l = s.loadouts[def.team];
-    if (l.base === 'iron') damage(s, def.team, att, dealt * 0.2, 'reflect');
-    if (l.aura === 'thorns') damage(s, def.team, att, (dealt * 0.45 + 2) * lvOf(s, def.team, 'aura'), 'reflect');
+    if (l.base === 'iron') { passiveProc(s, def.team, 'base'); damage(s, def.team, att, dealt * 0.2, 'reflect'); }
+    if (l.aura === 'thorns') { passiveProc(s, def.team, 'aura'); damage(s, def.team, att, (dealt * 0.45 + 2) * lvOf(s, def.team, 'aura'), 'reflect'); }
   };
   hit(a, b);
   hit(b, a);
@@ -110,6 +111,8 @@ function status(s: SimState, b: BallEntity): void {
   b.contactCd = Math.max(0, b.contactCd - DT);
   b.wallCd = Math.max(0, b.wallCd - DT);
   b.auraCd = Math.max(0, b.auraCd - DT);
+  b.baseProc = Math.max(0, b.baseProc - DT);
+  b.auraProc = Math.max(0, b.auraProc - DT);
   b.slowT = Math.max(0, b.slowT - DT);
   b.boostT = Math.max(0, b.boostT - DT);
   b.calm += DT;

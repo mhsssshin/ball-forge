@@ -1,6 +1,6 @@
 /** wall parts: triggers on wall contact and the zones they leave behind */
 import { DT } from '../../config';
-import { ARENA, DECOY_R, addShield, damage, emit, foeOf, heal, knock, lvOf, near, retune, segHit, slow, yank } from './core';
+import { ARENA, DECOY_R, addShield, damage, emit, foeOf, heal, knock, lvOf, near, proc, retune, segHit, slow, yank } from './core';
 import { WALLS } from './data';
 import { next, range } from './rng';
 import { shoot } from './weapons';
@@ -48,6 +48,14 @@ export function onWall(s: SimState, b: BallEntity, x: number, y: number): void {
   const aim = Math.atan2(foe.y - y, foe.x - x);
   const inward = Math.atan2(ARENA / 2 - y, ARENA / 2 - x);
   const color = WALLS[id].color;
+  // false when the trigger finds nothing to do
+  const fired = !((id === 'charge' && b.charge >= 5)
+    || (id === 'split' && s.balls.some((o) => o.decoy && o.team === team))
+    || (id === 'lightning' && !near(foe, x, y, 300))
+    || (id === 'magnetwall' && !near(foe, x, y, 340))
+    || (id === 'healbounce' && b.hp >= b.maxHp)
+    || (id === 'shieldbounce' && b.shield >= 22 * mul));
+  if (fired) proc(s, team, 'wall');
   switch (id) {
     case 'shards':
       for (let i = 0; i < 3; i++) {

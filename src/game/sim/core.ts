@@ -29,6 +29,26 @@ export function emit(s: SimState, type: SimEventType, x: number, y: number, team
   s.events.push({ type, x, y, team, amount, ...extra });
 }
 
+/** the cooldown of the reactive armour blast */
+export const REACTIVE_CD = 2.6;
+
+/** reports that the part in this slot went off. Events never feed back into the fight. */
+export function proc(s: SimState, team: Team, slot: SlotId): void {
+  const part = s.loadouts[team][slot];
+  if (!part) return;
+  const b = s.balls[team];
+  emit(s, 'proc', b.x, b.y, team, 0, { part, slot });
+}
+
+/** proc() for parts that act on every hit or every tick: at most one report per `gap` seconds */
+export function passiveProc(s: SimState, team: Team, slot: 'base' | 'aura', gap = 0.6): void {
+  const b = s.balls[team];
+  const key = slot === 'base' ? 'baseProc' : 'auraProc';
+  if (b[key] > 0) return;
+  b[key] = gap;
+  proc(s, team, slot);
+}
+
 export const near = (a: BallEntity, x: number, y: number, reach: number): boolean => {
   const dx = a.x - x, dy = a.y - y;
   return dx * dx + dy * dy <= (a.r + reach) * (a.r + reach);
@@ -127,25 +147,30 @@ export function damage(s: SimState, team: Team, target: BallEntity, raw: number,
   const defAura = target.decoy ? null : def.aura;
   if (defAura === 'shadow' && kind !== 'dot' && kind !== 'reflect' && next(s.rng) < 0.28) {
     emit(s, 'dodge', target.x, target.y, target.team);
+    passiveProc(s, target.team, 'aura');
     return 0;
   }
   let d = raw * l.dmgScale;
   if (kind !== 'reflect') {
-    if (l.base === 'glass') d *= 1.45;
-    if (kind === 'collide' && l.base === 'heavy') d *= 1.25;
-    if (kind === 'collide' && l.aura === 'booster') d *= 1.15;
-    if (kind === 'weapon' && l.aura === 'resonance') d *= 1.2 * (1 + (lvOf(s, team, 'aura') - 1) * 0.4);
-    if (l.aura === 'chargering') d *= 1 + Math.min(0.6, me.calm * 0.06) * lvOf(s, team, 'aura');
+    if (l.base === 'glass') { d *= 1.45; passiveProc(s, team, 'base'); }
+    if (kind === 'collide' && l.base === 'heavy') { d *= 1.25; passiveProc(s, team, 'base'); }
+    if (kind === 'collide' && l.aura === 'booster') { d *= 1.15; passiveProc(s, team, 'aura'); }
+    if (kind === 'weapon' && l.aura === 'resonance') { d *= 1.2 * (1 + (lvOf(s, team, 'aura') - 1) * 0.4); passiveProc(s, team, 'aura'); }
+    if (l.aura === 'chargering') {
+      d *= 1 + Math.min(0.6, me.calm * 0.06) * lvOf(s, team, 'aura');
+      if (me.calm >= 3) passiveProc(s, team, 'aura');
+    }
     if ((kind === 'collide' || kind === 'weapon') && me.charge > 0) {
       const bonus = me.charge * 0.25 * lvOf(s, team, 'wall');
       d *= 1 + bonus;
       me.charge = 0;
       emit(s, 'charge', target.x, target.y, team, bonus);
+      proc(s, team, 'wall');
     }
   }
-  if (kind === 'collide' && !target.decoy && def.base === 'iron') d *= 0.75;
-  if (defAura === 'stone') d *= 1 - 0.22 * Math.min(1.5, lvOf(s, target.team, 'aura'));
-  else if (defAura === 'gold') d *= 0.92;
+  if (kind === 'collide' && !target.decoy && def.base === 'iron') { d *= 0.75; passiveProc(s, target.team, 'base'); }
+  if (defAura === 'stone') { d *= 1 - 0.22 * Math.min(1.5, lvOf(s, target.team, 'aura')); passiveProc(s, target.team, 'aura'); }
+  else if (defAura === 'gold') { d *= 0.92; passiveProc(s, target.team, 'aura'); }
   d *= 1 + sudden(s) * 0.12;
   if (target.shield > 0) {
     const soaked = Math.min(target.shield, d);
@@ -159,7 +184,13 @@ export function damage(s: SimState, team: Team, target: BallEntity, raw: number,
   emit(s, kind === 'dot' ? 'dot' : 'hit', target.x, target.y, team, d);
   if (kind !== 'reflect' && me.hp > 0) {
     const leech = (l.base === 'vamp' ? 0.18 : 0) + (l.aura === 'vampaura' ? 0.15 * lvOf(s, team, 'aura') : 0);
-    if (leech > 0) heal(s, me, d * leech);
+    if (leech > 0) {
+      if (me.hp < me.maxHp) {
+        if (l.base === 'vamp') passiveProc(s, team, 'base');
+        if (l.aura === 'vampaura') passiveProc(s, team, 'aura');
+      }
+      heal(s, me, d * leech);
+    }
   }
   if (target.hp <= 0.001) {
     target.hp = 0;
@@ -167,7 +198,8 @@ export function damage(s: SimState, team: Team, target: BallEntity, raw: number,
   }
   // reactive armour answers a heavy blow with a blast of its own
   if (defAura === 'reactive' && kind !== 'reflect' && kind !== 'dot' && d >= 6 && target.auraCd <= 0 && target.hp > 0) {
-    target.auraCd = 2.6;
+    target.auraCd = REACTIVE_CD;
+    proc(s, target.team, 'aura');
     emit(s, 'explode', target.x, target.y, target.team, 150);
     for (const f of s.balls) {
       if (f.team === target.team || f.hp <= 0 || !near(f, target.x, target.y, 150)) continue;
