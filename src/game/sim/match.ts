@@ -1,6 +1,6 @@
 /** round / match state machine: aim -> clash -> roundEnd -> matchEnd */
 import { TICK_HZ } from '../../config';
-import { createSim, launchBall, stepSim } from './physics';
+import { createSim, dash, launchBall, stepSim } from './physics';
 import { range } from './rng';
 import type { Loadout, MatchState, Team } from './types';
 
@@ -9,7 +9,7 @@ export const ROUND_END_TICKS = Math.round(1.1 * TICK_HZ);
 export const ROUND_LIMIT_TICKS = 35 * TICK_HZ;
 
 export function createMatch(player: Loadout, enemy: Loadout, seed: number, roundsToWin = 1): MatchState {
-  return { sim: createSim(player, enemy, seed), phase: 'aim', phaseTicks: 0, round: 1, roundsToWin, wins: [0, 0], winner: null, sparks: 0 };
+  return { sim: createSim(player, enemy, seed), phase: 'aim', phaseTicks: 0, round: 1, roundsToWin, wins: [0, 0], winner: null, sparks: 0, dashUsed: false };
 }
 
 /** the angle used when the 3 s countdown runs out, and by the AI: toward the opponent with some spread */
@@ -25,6 +25,13 @@ export function launch(m: MatchState, angle: number): boolean {
   m.phase = 'clash';
   m.phaseTicks = 0;
   m.sim.events.push({ type: 'launch', x: m.sim.balls[0].x, y: m.sim.balls[0].y, team: 0, amount: 0 });
+  return true;
+}
+
+/** the player's one dash of the round; only during the fight, and never for the opponent */
+export function intervene(m: MatchState): boolean {
+  if (m.phase !== 'clash' || m.dashUsed || !dash(m.sim, 0)) return false;
+  m.dashUsed = true;
   return true;
 }
 
@@ -59,6 +66,7 @@ export function stepMatch(m: MatchState): void {
     if (m.phaseTicks >= ROUND_END_TICKS) {
       const [a, b] = m.sim.loadouts;
       m.round++;
+      m.dashUsed = false;
       m.sim = createSim(a, b, (m.sim.rng.s + m.round * 7919) >>> 0);
       m.phase = 'aim';
       m.phaseTicks = 0;

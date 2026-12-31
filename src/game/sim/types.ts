@@ -57,6 +57,8 @@ export interface BallEntity {
   dotTick: number;
   slowT: number;
   boostT: number;
+  /** seconds left of the player's dash: the next body hit rams; 0 unless a dash was used */
+  dashT: number;
   /** stored wall-charge stacks, spent by the next direct hit */
   charge: number;
   /** seconds since the last body contact with the enemy */
@@ -93,7 +95,9 @@ export type SimEventType =
   | 'collide' | 'hit' | 'dot' | 'wall' | 'explode' | 'pulse' | 'shot' | 'beam' | 'arc' | 'zone' | 'yank'
   | 'split' | 'charge' | 'heal' | 'shield' | 'block' | 'dodge' | 'slow' | 'boost' | 'gold' | 'ko' | 'launch' | 'roundEnd' | 'matchEnd'
   /** an equipped part went off; carries `part` and `slot` */
-  | 'proc';
+  | 'proc'
+  /** the once-per-round intervention: amount 0 when used, 1 when the ram lands */
+  | 'dash';
 
 export interface SimEvent {
   type: SimEventType;
@@ -131,7 +135,12 @@ export interface MatchState {
   winner: Team | null;
   /** player's gold-wall coins over all rounds */
   sparks: number;
+  /** the player's one intervention of this round is spent */
+  dashUsed: boolean;
 }
+
+/** best rating and tier reached in one monthly season */
+export interface SeasonBest { id: string; peakRating: number; peakTier: TierId }
 
 export interface SaveData {
   v: 2;
@@ -160,6 +169,10 @@ export interface SaveData {
   pvp: RankState;
   /** a defence report that has not been collected yet */
   pending: OfflineReport | null;
+  /** the running season (id '' until the first sync) and the one before it */
+  season: SeasonBest & { last: SeasonBest | null };
+  /** the last day whose daily ghost was beaten */
+  daily: { date: string; cleared: boolean };
 }
 
 export interface OfflineReport {
@@ -175,4 +188,6 @@ export interface OfflineReport {
   tierAfter: TierId;
   /** the opponents met most often */
   rivals: string[];
+  /** its ranking was already counted when the season it belongs to closed */
+  settled?: boolean;
 }

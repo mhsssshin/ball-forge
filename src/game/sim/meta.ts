@@ -2,9 +2,10 @@
 import { ALL_IDS, AURA_IDS, BASE_IDS, CHAMPIONS, MAX_LEVEL, WALL_IDS, WEAPON_IDS, categoryOf, champion } from './data';
 import { SEED_GHOSTS, cleanNickname, ghostLoadout, pickGhost, type Ghost } from './ghost';
 import { createMatch, runMatch } from './match';
-import { K_DEFENSE, TIERS, applyBattle, clampRating, defaultRank, resolveTier, tierDef, tierIndex, type RankState, type TierId } from './rank';
+import { K_DEFENSE, START_RATING, TIERS, applyBattle, clampRating, defaultRank, resolveTier, tierDef, tierIndex, type RankState, type TierId } from './rank';
 import { int, makeRng, next } from './rng';
-import type { AuraId, BaseId, Loadout, MatchState, OfflineReport, PartId, SaveData, SlotId, WallId, WeaponId } from './types';
+import { applyReportRank, trackPeak } from './season';
+import type { AuraId, BaseId, Loadout, MatchState, OfflineReport, PartId, SaveData, SeasonBest, SlotId, WallId, WeaponId } from './types';
 
 export type { OfflineReport } from './types';
 
@@ -26,7 +27,8 @@ export function defaultSave(now = 0): SaveData {
     v: 2, coins: 0, scrap: 0, base: 'heavy', weapon1: 'blade', weapon2: 'spike', aura: 'shield', wall: null,
     owned: [...STARTER_PARTS], levels: {}, unlocked: 1, stage: 1, wins: 0, losses: 0,
     onboarded: false, firstBox: false, boxesOpened: 0, seed: (now % 4294967291) >>> 0 || 1,
-    muted: false, quick: true, lastSeen: now, pvp: defaultRank(), pending: null,
+    muted: false, quick: false, lastSeen: now, pvp: defaultRank(), pending: null,
+    season: { id: '', peakRating: START_RATING, peakTier: 'bronze', last: null }, daily: { date: '', cleared: false },
   };
 }
 
@@ -66,10 +68,12 @@ export function sanitizeSave(raw: unknown, now = 0): SaveData {
     wins: num(r.wins, 0), losses: num(r.losses, 0),
     onboarded: r.onboarded === true, firstBox: r.firstBox === true,
     boxesOpened: num(r.boxesOpened, 0), seed: num(r.seed, d.seed, 1, 4294967295),
-    muted: r.muted === true, quick: r.quick !== false,
+    muted: r.muted === true, quick: typeof r.quick === 'boolean' ? r.quick : d.quick,
     lastSeen: num(r.lastSeen, now),
     pvp: sanitizeRank(r.pvp),
     pending: sanitizeReport(r.pending),
+    season: sanitizeSeason(r.season, sanitizeRank(r.pvp)),
+    daily: sanitizeDaily(r.daily),
   };
 }
 
@@ -83,6 +87,26 @@ function sanitizeRank(raw: unknown): RankState {
   return { ...s, tier: resolveTier(TIERS[tierIndex(r.tier)].id, s) };
 }
 
+const asObject = (x: unknown): Record<string, unknown> => (x && typeof x === 'object' ? (x as Record<string, unknown>) : {});
+
+function sanitizeBest(raw: unknown): SeasonBest | null {
+  const r = asObject(raw);
+  if (typeof r.id !== 'string' || !/^\d{4}-(0[1-9]|1[0-2])$/.test(r.id)) return null;
+  return { id: r.id, peakRating: clampRating(count(r.peakRating, START_RATING)), peakTier: TIERS[tierIndex(r.peakTier)].id };
+}
+
+/** a save from before seasons keeps its ranking: id '' adopts the current month on the first sync */
+function sanitizeSeason(raw: unknown, rank: RankState): SaveData['season'] {
+  const best = sanitizeBest(raw) ?? { id: '', peakRating: rank.rating, peakTier: rank.tier };
+  return { ...best, last: sanitizeBest(asObject(raw).last) };
+}
+
+function sanitizeDaily(raw: unknown): SaveData['daily'] {
+  const r = asObject(raw);
+  if (typeof r.date !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(r.date)) return { date: '', cleared: false };
+  return { date: r.date, cleared: r.cleared === true };
+}
+
 function sanitizeReport(raw: unknown): OfflineReport | null {
   if (!raw || typeof raw !== 'object') return null;
   const r = raw as Record<string, unknown>;
@@ -93,6 +117,7 @@ function sanitizeReport(raw: unknown): OfflineReport | null {
     ratingBefore: clampRating(count(r.ratingBefore, 1000)), ratingAfter: clampRating(count(r.ratingAfter, 1000)),
     tierBefore: tier(r.tierBefore), tierAfter: tier(r.tierAfter),
     rivals: Array.isArray(r.rivals) ? r.rivals.map(cleanNickname).filter((n): n is string => !!n).slice(0, 3) : [],
+    ...(r.settled === true ? { settled: true } : {}),
   };
 }
 
@@ -216,6 +241,7 @@ export function applyPvpResult(s: SaveData, foe: Ghost, won: boolean, sparks = 0
   const base = won ? 60 + tierIndex(before.tier) * 10 : 15;
   const coins = Math.round(base * (s.aura === 'gold' ? 1.5 : 1)) + Math.min(SPARK_CAP, Math.max(0, Math.floor(sparks)));
   s.coins += coins;
+  trackPeak(s);
   return { coins, delta: s.pvp.rating - before.rating, tierBefore: before.tier, tierAfter: s.pvp.tier };
 }
 
@@ -277,8 +303,10 @@ export function claimOffline(s: SaveData, rep: OfflineReport, now: number, doubl
   const times = double ? 2 : 1;
   s.coins += rep.coins * times;
   s.scrap += rep.scrap * times;
-  const stats = { rating: clampRating(s.pvp.rating + rep.ratingAfter - rep.ratingBefore), wins: s.pvp.wins + rep.wins, losses: s.pvp.losses + rep.losses };
-  s.pvp = { ...stats, tier: resolveTier(s.pvp.tier, stats) };
+  if (!rep.settled) {
+    applyReportRank(s, rep);
+    trackPeak(s);
+  }
   const boxes: BoxResult[] = [];
   for (let i = 0; i < rep.boxes * times; i++) {
     const b = openBox(s, true);

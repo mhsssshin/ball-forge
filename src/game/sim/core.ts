@@ -14,6 +14,11 @@ export const SUDDEN_DEATH_SEC = 18;
 /** headings closer than this to an axis are tilted, so two balls cannot loop past each other for ever */
 export const MIN_AXIS = 0.13;
 
+/** the dash: how long it lasts, and what the first body hit inside it deals and takes */
+export const DASH_SEC = 0.8;
+export const DASH_RAM = 2;
+export const DASH_GUARD = 0.5;
+
 export const foeOf = (t: Team): Team => (t === 0 ? 1 : 0);
 
 /** level 1..5 multipliers */
@@ -115,6 +120,21 @@ export function knock(s: SimState, b: BallEntity, fromX: number, fromY: number, 
 export function yank(s: SimState, b: BallEntity, x: number, y: number): void {
   setHeading(s, b, x - b.x, y - b.y);
   emit(s, 'yank', b.x, b.y, b.team, 0, { x2: x, y2: y });
+}
+
+/**
+ * The player's intervention: turns the ball straight at the opponent and boosts it for DASH_SEC.
+ * The boost is the normal boostT (x1.45), so it never stacks with a boost part: the longer one wins.
+ */
+export function dash(s: SimState, team: Team): boolean {
+  const b = s.balls[team], foe = s.balls[foeOf(team)];
+  if (b.hp <= 0 || foe.hp <= 0) return false;
+  b.boostT = Math.max(b.boostT, DASH_SEC);
+  b.dashT = DASH_SEC;
+  setHeading(s, b, foe.x - b.x, foe.y - b.y);
+  retune(s, b);
+  emit(s, 'dash', b.x, b.y, team, 0, { part: s.loadouts[team].base, x2: foe.x, y2: foe.y });
+  return true;
 }
 
 export function slow(s: SimState, t: BallEntity, seconds: number): void {

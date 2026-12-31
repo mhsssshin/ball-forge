@@ -4,7 +4,7 @@
  */
 import { DT } from '../../config';
 import { updateAura } from './auras';
-import { ARENA, BALL_R, damage, emit, foeOf, knock, lvOf, maxHpOf, offAxis, passiveProc, retune } from './core';
+import { ARENA, BALL_R, DASH_GUARD, DASH_RAM, damage, emit, foeOf, knock, lvOf, maxHpOf, offAxis, passiveProc, retune } from './core';
 import { BASES, WEAPONS } from './data';
 import { makeRng } from './rng';
 import { updateProjectiles, updateWeapons } from './weapons';
@@ -30,7 +30,7 @@ export function makeBall(team: Team, l: Loadout, x: number, y: number): BallEnti
     team, decoy: false, x, y, vx: 0, vy: 0, r: BALL_R, mass: BASES[l.base].mass, hp, maxHp: hp, shield: 0,
     slots: [slotState(l, 0, facing), slotState(l, 1, facing)],
     auraT: 0, auraCd: 0, contactCd: 0, wallCd: 0, baseProc: 0, auraProc: 0, poisonT: 0, poisonDps: 0, burnT: 0, burnDps: 0, dotTick: 0,
-    slowT: 0, boostT: 0, charge: 0, calm: 0, life: 0,
+    slowT: 0, boostT: 0, dashT: 0, charge: 0, calm: 0, life: 0,
   };
 }
 
@@ -89,8 +89,12 @@ export function collide(s: SimState, a: BallEntity, b: BallEntity): boolean {
   if (a.team === b.team || rel < 60 || a.contactCd > 0 || b.contactCd > 0) return true;
   a.contactCd = b.contactCd = 0.35;
   emit(s, 'collide', a.x + nx * a.r, a.y + ny * a.r, a.team, rel);
+  // read before either hit: both halves of a ram see the same dash
+  const dashing = [a, b].filter((o) => o.dashT > 0 && !o.decoy);
   const hit = (att: BallEntity, def: BallEntity): void => {
-    const raw = (rel / 100) * (att.decoy ? 0.45 : 0.45 + 0.55 * att.mass);
+    let raw = (rel / 100) * (att.decoy ? 0.45 : 0.45 + 0.55 * att.mass);
+    if (!def.decoy && dashing.includes(att)) raw *= DASH_RAM;
+    if (!att.decoy && dashing.includes(def)) raw *= DASH_GUARD;
     const dealt = damage(s, att.team, def, raw, 'collide');
     if (def.decoy) return;
     const l = s.loadouts[def.team];
@@ -99,6 +103,11 @@ export function collide(s: SimState, a: BallEntity, b: BallEntity): boolean {
   };
   hit(a, b);
   hit(b, a);
+  for (const o of dashing) {
+    if ((o === a ? b : a).decoy) continue;
+    o.dashT = 0;
+    emit(s, 'dash', a.x + nx * a.r, a.y + ny * a.r, o.team, 1);
+  }
   for (const [me, other] of [[a, b], [b, a]] as const) {
     if (me.decoy) continue;
     if (!other.decoy) me.calm = 0;
@@ -115,6 +124,7 @@ function status(s: SimState, b: BallEntity): void {
   b.auraProc = Math.max(0, b.auraProc - DT);
   b.slowT = Math.max(0, b.slowT - DT);
   b.boostT = Math.max(0, b.boostT - DT);
+  b.dashT = Math.max(0, b.dashT - DT);
   b.calm += DT;
   if (b.poisonT <= 0 && b.burnT <= 0) return;
   b.poisonT = Math.max(0, b.poisonT - DT);
