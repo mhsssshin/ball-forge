@@ -25,7 +25,8 @@ src/
       walls.ts        # 벽 발동, 장판·함정
       physics.ts      # 60Hz 스텝, 벽/공 반사, 해시
       cooldown.ts     # HUD용 파츠 쿨다운 0..1 (sim 값에서 읽음). 발동은 `proc` 이벤트, 해시에 미포함
-      match.ts        # aim -> clash -> roundEnd -> matchEnd
+      match.ts        # aim -> clash -> roundEnd -> matchEnd, intervene() (라운드당 1회 대시)
+      season.ts       # 월간 시즌, 일일 고스트 (시각은 인자로만 받음, UTC+9)
       meta.ts         # 4슬롯 장착, 세이브 이전, 상자, 강화, PvP 보상, 방어 리포트
       rank.ts         # 6티어 판정, Elo, 다음 티어 게이지
       ghost.ts        # 고스트 검증, 내장 30명, 가중 매칭
@@ -54,7 +55,7 @@ supabase/ball_forge_ghosts.sql
 
 ## 2.2 세이브 추가 필드
 
-`pvp {rating, wins, losses, tier}`, `pending`(받지 않은 방어 리포트). 내용 버전은 `v: 2` 그대로이고 없으면 기본값을 채운다. `pending`이 있는 동안 `lastSeen`은 갱신하지 않는다.
+`pvp {rating, wins, losses, tier}`, `pending`(받지 않은 방어 리포트), `season {id, peakRating, peakTier, last}`, `daily {date, cleared}`. 방어 계산이 끝난 뒤에만 `rollSeason()`을 부른다(떠나 있던 시간은 시작한 시즌에 정산). 내용 버전은 `v: 2` 그대로이고 없으면 기본값을 채운다. `pending`이 있는 동안 `lastSeen`은 갱신하지 않는다.
 
 - `src/game/sim/*` 내부에서는 DOM, Canvas, `Date.now()`, `Math.random()` 금지.
 - 모든 전투는 **시드 기반 60Hz 고정 틱**.
