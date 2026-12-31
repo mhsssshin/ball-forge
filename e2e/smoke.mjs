@@ -72,7 +72,28 @@ for (const [w, h, touch] of sizes) {
     });
   };
 
+  // the dash button: centre tap even while greyed out, and its state
+  const dashState = () => page.evaluate(() => ({ used: window.__bf.match.dashUsed, on: window.__bf.widgets.find((x) => x.id === 'dash').enabled }));
+  const pressDash = async () => {
+    const r = await page.evaluate(() => window.__bf.widgets.find((x) => x.id === 'dash'));
+    const [x, y] = await point(r.x + r.w / 2, r.y + r.h / 2);
+    if (touch) await page.touchscreen.tap(x, y); else await page.mouse.click(x, y);
+  };
+  const useDashOnce = async (name) => {
+    await page.waitForFunction(() => window.__bf.widgets.some((x) => x.id === 'dash' && x.enabled), null, { timeout: 8000 });
+    await tap('dash');
+    // widgets are rebuilt once per drawn frame: wait for the one after the tap
+    await page.waitForFunction(() => !window.__bf.widgets.find((x) => x.id === 'dash').enabled, null, { timeout: 2000 }).catch(() => {});
+    const used = await dashState();
+    if (!used.used || used.on) failures.push(`${tag} ${name}: dash not spent ${JSON.stringify(used)}`);
+    await pressDash();
+    await page.waitForTimeout(150);
+    if ((await dashState()).on) failures.push(`${tag} ${name}: dash usable twice`);
+  };
+
   await check('1-intro');
+  if (!(await page.evaluate(() => window.__bf.widgets.some((x) => x.id === 'daily-card')))) failures.push(`${tag} no daily card on the intro`);
+  if ((await dashState()).on) failures.push(`${tag} dash usable on the intro`);
   const t0 = Date.now();
   await tap('fight');
   // the first opponent is weaker: 55 of the usual 79 hp (read while aiming; the attract fight behind FIGHT! is already hurt)
@@ -82,6 +103,7 @@ for (const [w, h, touch] of sizes) {
   await dragAim();
   const phase = await page.evaluate(() => window.__bf.match.phase);
   if (phase !== 'clash') failures.push(`${tag} drag did not launch (${phase})`);
+  await useDashOnce('first fight');
   // the starter weapons must report going off, and a gauge must be seen part way
   const seen = await page.evaluate(() => new Promise((ok) => {
     const out = { last: null, popped: false, partial: false };
@@ -111,9 +133,20 @@ for (const [w, h, touch] of sizes) {
   if (wall !== 'shards') failures.push(`${tag} shards not equipped (${wall})`);
   // no input: the 3 s countdown must launch by itself
   await page.waitForFunction(() => window.__bf.match.phase === 'clash', null, { timeout: 5000 });
-  await page.waitForTimeout(2500);
-  await page.screenshot({ path: `e2e/out/${tag}-6-round2.png` });
-  await page.waitForFunction(() => window.__bf.modal === 'result', null, { timeout: 45000 });
+  // the campaign is best of three by default once the first fight is won
+  if ((await page.evaluate(() => window.__bf.match.roundsToWin)) !== 3) failures.push(`${tag} campaign is not best of three`);
+  if (touch) await useDashOnce('round 1');
+  else {
+    await page.keyboard.press('d');
+    if (!(await dashState()).used) failures.push(`${tag} D key did not dash`);
+  }
+  await page.screenshot({ path: `e2e/out/${tag}-6-dash.png` });
+  // the next round charges it again
+  await page.waitForFunction(() => window.__bf.match.round === 2 && window.__bf.match.phase === 'clash', null, { timeout: 60000 });
+  if ((await dashState()).used) failures.push(`${tag} dash not recharged in round 2`);
+  await useDashOnce('round 2');
+  await check('6-round2');
+  await page.waitForFunction(() => window.__bf.modal === 'result', null, { timeout: 150000 });
   const t1 = Date.now();
   await tap('retry');
   await page.waitForFunction(() => window.__bf.match.phase === 'aim' && !window.__bf.modal);
@@ -206,7 +239,9 @@ for (const [w, h, touch] of sizes) {
   await check('9d-pvp');
   const locked = await page.evaluate(() => window.__bf.widgets.filter((x) => ['forge', 'pvp', 'prev', 'next', 'mode'].includes(x.id) && x.enabled).map((x) => x.id));
   if (locked.length) failures.push(`${tag} ${locked} usable during a ghost match`);
-  await page.waitForFunction(() => window.__bf.modal === 'result', null, { timeout: 45000 });
+  // ghost matches are best of three although the campaign mode can be switched
+  if ((await page.evaluate(() => window.__bf.match.roundsToWin)) !== 3) failures.push(`${tag} ghost match is not best of three`);
+  await page.waitForFunction(() => window.__bf.modal === 'result', null, { timeout: 150000 });
   await check('9e-pvp-result');
   const ranked = await page.evaluate(() => window.__bf.save.pvp);
   if (ranked.wins + ranked.losses !== 1 || ranked.rating === 1000) failures.push(`${tag} ranking not updated ${JSON.stringify(ranked)}`);
@@ -214,12 +249,29 @@ for (const [w, h, touch] of sizes) {
   await tap('pvp-again');
   await tap('pvp-skip');
   await page.waitForFunction(() => window.__bf.pvp.foe && !window.__bf.modal, null, { timeout: 2000 });
-  await page.waitForFunction(() => window.__bf.modal === 'result', null, { timeout: 45000 });
-  await tap('retry');
-  if (await page.evaluate(() => window.__bf.pvp.foe)) failures.push(`${tag} still in PvP after leaving`);
+  // one size plays the second best-of-three out; the others have seen enough and reload
+  const full = w === sizes[0][0];
+  if (full) {
+    await page.waitForFunction(() => window.__bf.modal === 'result', null, { timeout: 150000 });
+    await tap('retry');
+    if (await page.evaluate(() => window.__bf.pvp.foe)) failures.push(`${tag} still in PvP after leaving`);
+  }
   await page.waitForTimeout(1800);
   const up = uploads.at(-1);
-  if (!up || up.nickname !== '대장 냥이' || up.wins + up.losses !== 2 || !up.build_json?.weapon1) failures.push(`${tag} upload wrong ${JSON.stringify(up)}`);
+  if (!up || up.nickname !== '대장 냥이' || up.wins + up.losses !== (full ? 2 : 1) || !up.build_json?.weapon1) failures.push(`${tag} upload wrong ${JSON.stringify(up)}`);
+  const season = await page.evaluate(() => window.__bf.save.season);
+  if (!/^\d{4}-\d{2}$/.test(season.id) || season.peakRating < 1000) failures.push(`${tag} season not tracked ${JSON.stringify(season)}`);
+  if (!full) {
+    await page.reload();
+    await page.waitForFunction(() => window.__bf && window.__bf.widgets.length > 0);
+  }
+
+  // today's ghost from the HUD button: straight into a single round, no reel
+  if (!full) await tap('fight');
+  await tap('daily');
+  const daily = await page.evaluate(() => ({ ...window.__bf.daily, foe: window.__bf.pvp.foe, modal: window.__bf.modal, rounds: window.__bf.match.roundsToWin }));
+  if (daily.foe !== daily.nickname || daily.playing !== daily.date || daily.modal || daily.rounds !== 1) failures.push(`${tag} daily did not start ${JSON.stringify(daily)}`);
+  await check('9f-daily');
 
   // offline report after five hours away
   await page.evaluate(() => {
@@ -247,6 +299,54 @@ for (const [w, h, touch] of sizes) {
   if (after.coins - before.coins !== report.coins * times) failures.push(`${tag} offline claim paid ${after.coins - before.coins}, report ${report.coins}x${times}`);
   if (after.pending || after.pvp.wins !== before.pvp.wins + report.wins) failures.push(`${tag} report not applied`);
   summary.push(`${tag}: first win ${firstSec.toFixed(1)}s / box ${boxSec.toFixed(1)}s after FIGHT, retry ${retry.toFixed(2)}s`);
+  await context.close();
+}
+
+// the daily challenge over two days on a fixed clock, with a build strong enough to win it
+const day1 = Date.parse('2026-12-31T12:00:00+09:00');
+const strong = { v: 2, base: 'iron', weapon1: 'scythe', weapon2: 'plasma', aura: 'resonance', wall: 'shards', owned: ['scythe', 'plasma', 'resonance', 'shards'], levels: { iron: 5, scythe: 5, plasma: 5, resonance: 5, shards: 5 }, onboarded: true, firstBox: true, wins: 5, unlocked: 5, stage: 5, seed: 7 };
+for (const [w, h, touch] of sizes) {
+  const tag = `daily ${w}x${h}`;
+  const context = await browser.newContext({ viewport: { width: w, height: h }, hasTouch: touch });
+  await context.route('https://*.supabase.co/**', (route) => route.fulfill({ status: 200, headers: { 'access-control-allow-origin': '*', 'access-control-allow-headers': '*' }, contentType: 'application/json', body: route.request().method() === 'GET' ? '[]' : '' }));
+  // added once: a reload keeps what the game wrote
+  await context.addInitScript(([s, now]) => { if (!localStorage.getItem('ball_forge_save_v1')) localStorage.setItem('ball_forge_save_v1', JSON.stringify({ ...s, lastSeen: now })); }, [strong, day1]);
+  const page = await context.newPage();
+  page.on('pageerror', (e) => failures.push(`${tag} pageerror ${e.message}`));
+  page.on('console', (m) => { if (m.type() === 'error') failures.push(`${tag} console ${m.text()}`); });
+  await page.clock.setFixedTime(day1);
+  await page.goto(`http://localhost:${PORT}/`);
+  await page.waitForFunction(() => window.__bf && window.__bf.widgets.length > 0);
+  const tap = async (id) => {
+    await page.waitForFunction((i) => window.__bf.widgets.some((x) => x.id === i && x.enabled), id, { timeout: 8000 });
+    const [x, y] = await page.evaluate((i) => { const v = window.__bf.view, r = window.__bf.widgets.find((x) => x.id === i); return [v.ox + (r.x + r.w / 2) * v.scale, v.oy + (r.y + r.h / 2) * v.scale]; }, id);
+    if (touch) await page.touchscreen.tap(x, y); else await page.mouse.click(x, y);
+  };
+  const state = () => page.evaluate(() => ({ ...window.__bf.daily, coins: window.__bf.save.coins, scrap: window.__bf.save.scrap }));
+  const finish = () => page.waitForFunction(() => window.__bf.modal === 'result', null, { timeout: 60000 });
+  const before = await state();
+  await page.screenshot({ path: `e2e/out/${w}x${h}-11-daily-intro.png` });
+  await tap('daily-card');
+  await finish();
+  await page.waitForTimeout(150);
+  await page.screenshot({ path: `e2e/out/${w}x${h}-12-daily-result.png` });
+  const won = await state();
+  if (!won.cleared || won.coins - before.coins !== 60 || won.scrap - before.scrap !== 10) failures.push(`${tag}: reward wrong ${JSON.stringify([before, won])}`);
+  await tap('daily-again');
+  await finish();
+  const again = await state();
+  if (again.coins !== won.coins || again.scrap !== won.scrap) failures.push(`${tag}: paid twice ${JSON.stringify([won, again])}`);
+  await page.clock.setFixedTime(day1 + 86400_000);
+  await page.reload();
+  await page.waitForFunction(() => window.__bf && window.__bf.widgets.length > 0);
+  // the page being left saves with the new time, so there is no time away here (the report path is above)
+  await page.waitForFunction(() => window.__bf.save.season.id === '2027-01', null, { timeout: 8000 }).catch(() => {});
+  const season = await page.evaluate(() => window.__bf.save.season);
+  if (season.id !== '2027-01' || season.last?.id !== '2026-12') failures.push(`${tag}: season did not roll ${JSON.stringify(season)}`);
+  await page.screenshot({ path: `e2e/out/${w}x${h}-13-new-season.png` });
+  const next = await state();
+  if (next.cleared || next.date !== '2027-01-01' || next.nickname === again.nickname) failures.push(`${tag}: not reset the next day ${JSON.stringify(next)}`);
+  summary.push(`${tag}: ${before.date} ${before.nickname} won +60/+10 once, ${next.date} ${next.nickname}`);
   await context.close();
 }
 

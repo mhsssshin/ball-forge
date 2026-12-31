@@ -36,7 +36,8 @@ for (const [name, handler] of Object.entries(cases)) {
   for (let round = 0; round < 2; round++) {
     await click(round ? 'pvp-again' : 'pvp');
     await click('pvp-skip');
-    await page.waitForFunction(() => window.__bf.modal === 'result', null, { timeout: 45000 });
+    // a ghost match is best of three
+    await page.waitForFunction(() => window.__bf.modal === 'result', null, { timeout: 150000 });
   }
   await page.waitForTimeout(2000);
   const state = await page.evaluate(() => ({ pvp: window.__bf.pvp, rank: window.__bf.save.pvp, stored: JSON.parse(localStorage.getItem('ball_forge_ghost_v1')) }));
