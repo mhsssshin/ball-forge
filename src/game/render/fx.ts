@@ -170,6 +170,17 @@ export class Fx {
           // what the shield soaked; a reflected or swallowed shot carries no damage
           if (e.amount > 0) this.hurt(s, e.x, e.y, e.amount, DAMAGE_COLORS.block);
           break;
+        case 'dash':
+          if (e.amount) {
+            this.bursts.push({ x: e.x, y: e.y, size: 100, life: 0.3, rot: 0.4, color: '#4de1ff', word: 'RAM!' });
+            this.shake = Math.max(this.shake, 14); this.stop(3);
+          } else {
+            this.rings.push({ x: e.x, y: e.y, r: 130, life: 0.35, max: 0.35, color: '#4de1ff' });
+            this.line(e.x, e.y, x2, y2, 6, '#4de1ff', false);
+            this.spray(e.x, e.y, 20, 460, '#8ff0ff', 'spark', 7);
+            this.number(e.x, e.y - 40, 'DASH!', '#4de1ff', 34);
+          }
+          break;
         case 'dodge': this.number(e.x, e.y, '회피!', '#c9a8ff', 24); break;
         case 'boost': this.spray(e.x, e.y, 14, 380, '#ff9f1c', 'spark', 6); this.number(e.x, e.y, '가속!', '#ffb347', 22); break;
         case 'gold': this.spray(e.x, e.y, 8, 240, '#ffcf33', 'dot', 7); this.number(e.x, e.y, '+1 코인', '#ffe27a', 20); break;

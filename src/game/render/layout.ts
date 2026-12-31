@@ -15,7 +15,13 @@ export function computeView(vw: number, vh: number): View {
 
 const r = (x: number, y: number, w: number, h: number): Rect => ({ x, y, w, h });
 
-export interface BattleLayout { arena: Rect; player: Rect; enemy: Rect; forge: Rect; pvp: Rect; sound: Rect; mode: Rect; prev: Rect; stage: Rect; next: Rect }
+export interface BattleLayout { arena: Rect; player: Rect; enemy: Rect; forge: Rect; pvp: Rect; sound: Rect; mode: Rect; prev: Rect; stage: Rect; next: Rect; dash: Rect; daily: Rect }
+
+/** the two cards over the attract fight: the ranked tier, and under it the daily ghost */
+export function introCards(a: Rect): { tier: Rect; daily: Rect } {
+  const tier = r(a.x + a.w * 0.07, a.y + a.h * 0.2, a.w * 0.86, 78);
+  return { tier, daily: r(tier.x, tier.y + tier.h + 6, tier.w, 58) };
+}
 
 export function battleLayout(v: View): BattleLayout {
   const { W, H } = v;
@@ -30,6 +36,8 @@ export function battleLayout(v: View): BattleLayout {
       enemy: r(rx, 8, side, 112),
       prev: r(8, 130, 44, 48), stage: r(56, 130, side - 96, 48), next: r(side - 36, 130, 44, 48),
       mode: r(8, H - 60, side, 52),
+      daily: r(8, 190, side, 66),
+      dash: r(rx, 128, side, 74),
       pvp: r(rx, H - 182, side, 58),
       forge: r(rx, H - 118, side, 52),
       sound: r(rx, H - 60, side, 52),
@@ -39,9 +47,9 @@ export function battleLayout(v: View): BattleLayout {
   const ay = 136 + Math.max(0, (H - 298 - size) / 2);
   return {
     enemy: r(8, 8, W - 16, 68),
-    prev: r(8, 82, 48, 48), stage: r(62, 82, W - 124, 48), next: r(W - 56, 82, 48, 48),
+    prev: r(8, 82, 44, 48), stage: r(56, 82, W - 210, 48), next: r(W - 150, 82, 44, 48), daily: r(W - 102, 82, 94, 48),
     arena: r((W - size) / 2, ay, size, size),
-    player: r(8, H - 154, W - 16, 80),
+    player: r(8, H - 154, W - 108, 80), dash: r(W - 94, H - 154, 86, 80),
     mode: r(8, H - 70, 96, 60),
     pvp: r(110, H - 70, 108, 60),
     forge: r(224, H - 70, W - 294, 60),

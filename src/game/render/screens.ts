@@ -3,6 +3,7 @@ import { AURA_IDS, BASES, BASE_IDS, CHAMPIONS, MAX_LEVEL, WALL_IDS, WEAPON_IDS, 
 import type { Ghost } from '../sim/ghost';
 import { BOX_COST, canOpenBox, isFirstFight, levelOf, playerLoadout, upgradeCost, type BoxResult, type OfflineReport, type PvpReward } from '../sim/meta';
 import { tierDef, tierIndex, type TierId } from '../sim/rank';
+import { DAILY_COINS, DAILY_SCRAP, dailyCleared, dailyGhost, dateKey, seasonDaysLeft, seasonId, type DailyReward } from '../sim/season';
 import { cooldown01, maxHpOf } from '../sim/physics';
 import type { MatchState, PartId, SaveData, SimState, SlotId, Team } from '../sim/types';
 import { IDLE_AURA, drawAura } from './auraArt';
@@ -10,15 +11,38 @@ import { drawBall } from './balls';
 import { ABILITY_SLOTS, POP_SEC, outlined, type Fx } from './fx';
 import { drawPartIcon } from './icons';
 import { abilityCells, battleLayout, forgeLayout,gridCards, modalLayout, type Rect, type View } from './layout';
-import { drawRankGauge, drawReel, drawTierBadge, tierFrame } from './pvpArt';
+import { drawMiniBall, drawRankGauge, drawReel, drawTierBadge, tierFrame } from './pvpArt';
 import { INK, circle, ink } from './shapes';
 import { box, type Ui } from './ui';
 import { drawWallIcon } from './wallArt';
 import { drawWeapon } from './weaponArt';
 
 type C = CanvasRenderingContext2D;
+
+/** wording of the dash, best-of-three, season and daily ghost, kept in one place for translation */
+export const TEXT = {
+  dash: 'DASH!',
+  dashLeft: (n: number, keys: boolean): string => (keys ? `×${n} · D/Shift` : `남은 ×${n}`),
+  bestOf3: 'BEST OF 3',
+  season: (id: string, days: number): string => `SEASON ${id} · ${days}일 남음`,
+  seasonBest: (tier: string, rating: number): string => `시즌 최고 ${tier} · R ${rating}`,
+  lastSeason: (id: string, tier: string, rating: number): string => `지난 시즌 ${id} 최고 ${tier} · R ${rating}`,
+  settled: '지난 시즌에 정산됨',
+  daily: '오늘의 고스트',
+  dailyDone: '오늘 완료 ✓',
+  dailyPrize: `승리 시 코인 ${DAILY_COINS} · 조각 ${DAILY_SCRAP}`,
+  dailyShort: `+${DAILY_COINS}`,
+  dailyTitle: '오늘의 도전',
+  dailyWon: '도전 성공!',
+  dailyLost: '도전 실패…',
+  dailyPaid: (coins: number, scrap: number): string => `일일 보상 코인 +${coins} · 조각 +${scrap}`,
+  dailyAlready: '오늘 보상은 이미 받았어요',
+  dailyLocked: '보상 잠김 · 이기면 받아요',
+  dailyAgain: '다시 도전',
+};
+
 export type Modal =
-  | { kind: 'result'; won: boolean; coins: number; unlocked: number | null; doubled: boolean; pvp?: PvpReward }
+  | { kind: 'result'; won: boolean; coins: number; unlocked: number | null; doubled: boolean; pvp?: PvpReward; daily?: DailyReward }
   | { kind: 'box'; result: BoxResult }
   | { kind: 'offline'; report: OfflineReport }
   /** t: seconds spinning; lock: seconds since it stopped, -1 while spinning */
@@ -63,6 +87,16 @@ export interface App {
   online: boolean;
   openPvp(): void;
   startPvp(): void;
+  /** wall clock, for the season and the daily ghost */
+  now: number;
+  /** the date of the daily match being played, null otherwise */
+  dailyDate: string | null;
+  openDaily(): void;
+  /** true while the dash button would do something */
+  dashReady: boolean;
+  dash(): void;
+  /** a mouse and keyboard device: shows the key hint */
+  keys: boolean;
   openProfile(): void;
   editNickname(): void;
   rerollNickname(): void;
@@ -151,15 +185,15 @@ export function drawBattleHud(c: C, v: View, ui: Ui, app: App, fx: Fx): void {
   fighterPanel(c, L.enemy, foe ? foe.nickname : champ.name, m.sim, 1, fx, m.wins[1], m.roundsToWin, '#ff4d6a', foe?.tier ?? null);
   // the first fight is always a single round
   const first = !foe && isFirstFight(save);
-  // a ghost match cannot be walked away from until it is decided
-  const ranked = !!foe && m.phase !== 'matchEnd';
+  // a ranked ghost match cannot be walked away from until it is decided; the daily one is unranked
+  const ranked = !!foe && !app.dailyDate && m.phase !== 'matchEnd';
   const locked = (m.phase === 'clash' && !app.intro) || ranked;
   ui.button(c, 'prev', L.prev, '◀', () => app.stage(-1), { disabled: locked || !!foe || save.stage <= 1 });
   ui.button(c, 'next', L.next, '▶', () => app.stage(1), { disabled: locked || !!foe || save.stage >= save.unlocked });
   ui.region('stage', L.stage);
   box(c, { x: L.stage.x + 2, y: L.stage.y + 2, w: L.stage.w - 4, h: L.stage.h - 6 }, '#43336b');
   const sx = L.stage.x + L.stage.w / 2, sy = L.stage.y + L.stage.h / 2 - 1;
-  const title = foe ? 'PvP 대전' : 'STAGE';
+  const title = app.dailyDate ? TEXT.dailyTitle : foe ? 'PvP 대전' : 'STAGE';
   const value = foe ? `R ${foe.rating}` : `${save.stage}/${CHAMPIONS.length}`;
   if (L.stage.w < 130) { outlined(c, title, sx, sy - 8, 12, '#fff', L.stage.w - 8); outlined(c, value, sx, sy + 9, 17, '#ffd23f', L.stage.w - 8); }
   else outlined(c, `${title} ${value}`, sx, sy, 18, '#ffd23f', L.stage.w - 10);
@@ -167,6 +201,35 @@ export function drawBattleHud(c: C, v: View, ui: Ui, app: App, fx: Fx): void {
   ui.button(c, 'pvp', L.pvp, 'PvP', () => app.openPvp(), { size: 24, disabled: ranked, fill: '#8a3fc4', sub: `R ${save.pvp.rating}` });
   ui.button(c, 'forge', L.forge, '정비소', () => app.openForge(), { size: 20, disabled: ranked, fill: '#d0662c', sub: canOpenBox(save) ? '상자 가능!' : undefined });
   ui.button(c, 'sound', L.sound, save.muted ? '소리 꺼짐' : '소리', () => app.toggleMute(), { size: 14 });
+  ui.button(c, 'dash', L.dash, TEXT.dash, () => app.dash(), { size: 20, disabled: !app.dashReady, fill: app.dashReady ? '#e2452f' : '#5a5668', sub: TEXT.dashLeft(m.dashUsed ? 0 : 1, app.keys) });
+  dailyButton(c, ui, L.daily, app, locked || ranked);
+}
+
+/** today's ghost in the HUD: who, and whether the reward is still there */
+function dailyButton(c: C, ui: Ui, r: Rect, app: App, disabled: boolean): void {
+  const date = dateKey(app.now);
+  const g = dailyGhost(date);
+  const done = dailyCleared(app.save, date);
+  ui.button(c, 'daily', r, '', () => app.openDaily(), { disabled, fill: done ? '#3a6a66' : '#b8476f' });
+  c.save();
+  if (disabled) c.globalAlpha = 0.5;
+  const x = r.x + r.w / 2, w = r.w - 10, tall = r.h > 60;
+  outlined(c, TEXT.daily, x, r.y + (tall ? 14 : 13), 12, '#fff', w);
+  if (tall) outlined(c, `${tierDef(g.tier).name} · ${g.nickname}`, x, r.y + 31, 11, tierDef(g.tier).color, w);
+  outlined(c, done ? TEXT.dailyDone : tall ? TEXT.dailyPrize : `${TEXT.dailyShort} ${g.nickname}`, x, r.y + (tall ? 48 : 30), 11, '#ffe9a8', w);
+  c.restore();
+}
+
+/** the intro card of today's ghost: tap to fight it at once */
+export function drawDailyCard(c: C, ui: Ui, r: Rect, app: App, t: number): void {
+  const date = dateKey(app.now);
+  const g = dailyGhost(date);
+  const done = dailyCleared(app.save, date);
+  ui.button(c, 'daily-card', r, '', () => app.openDaily(), { fill: done ? '#3a6a66' : '#8d3760' });
+  drawMiniBall(c, g.build, r.x + 30, r.y + r.h / 2 - 2, 13, t);
+  const x = r.x + 60, w = r.w - 68;
+  outlined(c, `${TEXT.daily} · ${g.nickname}`, x, r.y + 17, 13, '#fff', w, 'left');
+  outlined(c, `${tierDef(g.tier).name} · R ${g.rating} · ${done ? TEXT.dailyDone : TEXT.dailyPrize}`, x, r.y + 36, 11, '#ffe9a8', w, 'left');
 }
 
 /** the player's tier and the way to the next one, shown over the attract fight */
@@ -177,8 +240,11 @@ export function drawTierCard(c: C, ui: Ui, r: Rect, app: App): void {
   tierFrame(c, r, rank.tier, 3, 4);
   drawTierBadge(c, rank.tier, r.x + 26, r.y + r.h / 2, 16);
   const x = r.x + 50, w = r.w - 60;
-  outlined(c, `${tierDef(rank.tier).name} · ${app.nickname} · R ${rank.rating}`, x, r.y + 18, 13, tierDef(rank.tier).color, w, 'left');
-  drawRankGauge(c, { x, y: r.y + 30, w, h: 18 }, rank);
+  outlined(c, `${tierDef(rank.tier).name} · ${app.nickname} · R ${rank.rating}`, x, r.y + 17, 13, tierDef(rank.tier).color, w, 'left');
+  drawRankGauge(c, { x, y: r.y + 28, w, h: 18 }, rank);
+  const s = app.save.season;
+  outlined(c, TEXT.season(seasonId(app.now), seasonDaysLeft(app.now)), x, r.y + 56, 11, '#fff', w, 'left');
+  outlined(c, TEXT.seasonBest(tierDef(s.peakTier).name, s.peakRating), x, r.y + 69, 10, '#b9aed8', w, 'left');
 }
 
 /** the equipped build, turning, with both weapons and the body part */
@@ -295,7 +361,7 @@ export function drawForge(c: C, v: View, ui: Ui, app: App, t: number): void {
 export function drawModal(c: C, v: View, ui: Ui, app: App, t: number): void {
   const m = app.modal;
   if (!m) return;
-  const L = modalLayout(v, m.kind === 'offline' ? 372 : (m.kind === 'result' && m.pvp) || m.kind === 'roulette' ? 340 : 300);
+  const L = modalLayout(v, m.kind === 'offline' ? 372 : (m.kind === 'result' && m.pvp) || m.kind === 'roulette' || m.kind === 'profile' ? 340 : 300);
   const s = app.save;
   c.fillStyle = '#0b0712bb';
   c.fillRect(0, 0, v.W, v.H);
@@ -307,7 +373,8 @@ export function drawModal(c: C, v: View, ui: Ui, app: App, t: number): void {
   if (m.kind === 'roulette') {
     const locked = m.lock >= 0;
     outlined(c, locked ? 'LOCK!' : '상대 찾는 중…', cx, y + 30, locked ? 32 * (1 + Math.max(0, 0.2 - m.lock)) : 22, locked ? '#ffd23f' : '#fff', w);
-    const win = { x: L.panel.x + 16, y: y + 56, w: L.panel.w - 32, h: 144 };
+    outlined(c, TEXT.bestOf3, cx, y + 50, 10, '#b9ffd8', w);
+    const win = { x: L.panel.x + 16, y: y + 60, w: L.panel.w - 32, h: 144 };
     ui.region('reel', win, 1);
     drawReel(c, win, m.reel, reelPos(m.reel.length, m.t), t, locked);
     if (locked) ui.button(c, 'pvp-fight', main, '싸우기!', () => app.startPvp(), { size: 24, fill: '#e2452f' }, 1);
@@ -322,6 +389,10 @@ export function drawModal(c: C, v: View, ui: Ui, app: App, t: number): void {
     outlined(c, `${tierDef(s.pvp.tier).name} · R ${s.pvp.rating} · ${s.pvp.wins}승 ${s.pvp.losses}패`, cx, y + 134, 13, tierDef(s.pvp.tier).color, w);
     drawRankGauge(c, { x: L.panel.x + 20, y: y + 145, w: L.panel.w - 40, h: 18 }, s.pvp);
     outlined(c, app.online ? '온라인 고스트 연결됨' : '이 기기에 저장 · 연습 고스트 사용', cx, y + 171, 10, '#b9aed8', w);
+    outlined(c, TEXT.season(seasonId(app.now), seasonDaysLeft(app.now)), cx, y + 186, 11, '#fff', w);
+    outlined(c, TEXT.seasonBest(tierDef(s.season.peakTier).name, s.season.peakRating), cx, y + 199, 10, '#ffe9a8', w);
+    const last = s.season.last;
+    if (last) outlined(c, TEXT.lastSeason(last.id, tierDef(last.peakTier).name, last.peakRating), cx, y + 211, 10, '#b9aed8', w);
     ui.button(c, 'nick-edit', main, '닉네임 직접 입력', () => app.editNickname(), { size: 18, fill: '#3f6a9a' }, 1);
     ui.button(c, 'nick-random', left, '랜덤 닉네임', () => app.rerollNickname(), { size: 14 }, 1);
     ui.button(c, 'profile-close', right, '닫기', () => app.closeModal(), { size: 16 }, 1);
@@ -338,6 +409,18 @@ export function drawModal(c: C, v: View, ui: Ui, app: App, t: number): void {
     ui.button(c, 'pvp-again', main, '다시 PvP', () => app.openPvp(), { size: 21, fill: '#8a3fc4' }, 1);
     ui.button(c, 'result-forge', left, '정비소', () => app.openForge(), { size: 16 }, 1);
     if (app.ads && !m.doubled) ui.button(c, 'ad-double', right, '광고: 코인 2배', () => app.doubleCoins(), { size: 14, fill: '#3f6a9a' }, 1);
+    else ui.button(c, 'retry', right, '챔피언 전투', () => app.restart(), { size: 15 }, 1);
+  } else if (m.kind === 'result' && m.daily) {
+    const d = m.daily;
+    const done = dailyCleared(s, dateKey(app.now));
+    outlined(c, m.won ? TEXT.dailyWon : TEXT.dailyLost, cx, y + 36, 36, m.won ? '#ffd23f' : '#9fb4ff', w);
+    drawBall(c, cx, y + 102, 30, { base: s.base, hurt: m.won ? 0 : 0.9 });
+    outlined(c, d.claimed ? TEXT.dailyPaid(d.coins, d.scrap) : m.won ? TEXT.dailyAlready : TEXT.dailyLocked, cx, y + 148, 15, '#ffe9a8', w);
+    outlined(c, `vs ${app.foe?.nickname ?? ''} · ${done ? TEXT.dailyDone : TEXT.dailyPrize}`, cx, y + 170, 12, '#fff', w);
+    if (done) ui.button(c, 'retry', main, '챔피언 전투', () => app.restart(), { size: 20, fill: '#d0662c' }, 1);
+    else ui.button(c, 'daily-again', main, TEXT.dailyAgain, () => app.openDaily(), { size: 21, fill: '#b8476f' }, 1);
+    ui.button(c, 'result-forge', left, '정비소', () => app.openForge(), { size: 16 }, 1);
+    if (done) ui.button(c, 'daily-again', right, TEXT.dailyAgain, () => app.openDaily(), { size: 16 }, 1);
     else ui.button(c, 'retry', right, '챔피언 전투', () => app.restart(), { size: 15 }, 1);
   } else if (m.kind === 'result') {
     outlined(c, m.won ? '승리!' : '패배…', cx, y + 36, 42, m.won ? '#ffd23f' : '#9fb4ff', w);
@@ -384,8 +467,9 @@ export function drawModal(c: C, v: View, ui: Ui, app: App, t: number): void {
     outlined(c, `코인 +${r.coins} · 조각 +${r.scrap}${r.boxes ? ` · 상자 ${r.boxes}개` : ''}`, cx, y + 195, 15, '#ffe9a8', w);
     const up = tierIndex(r.tierAfter) > tierIndex(r.tierBefore);
     const down = tierIndex(r.tierAfter) < tierIndex(r.tierBefore);
-    outlined(c, up ? `승급! ${tier.name}` : down ? `강등 · ${tier.name}` : `${tier.name} · 방어 보상 ×${tierDef(r.tierBefore).bonus}`, cx, y + 215, 13, tier.color, w);
-    const after = { rating: r.ratingAfter, wins: s.pvp.wins + r.wins, losses: s.pvp.losses + r.losses, tier: r.tierAfter };
+    outlined(c, r.settled ? TEXT.settled : up ? `승급! ${tier.name}` : down ? `강등 · ${tier.name}` : `${tier.name} · 방어 보상 ×${tierDef(r.tierBefore).bonus}`, cx, y + 215, 13, tier.color, w);
+    // a settled report is already inside the ranking, which the new season has since reset
+    const after = r.settled ? s.pvp : { rating: r.ratingAfter, wins: s.pvp.wins + r.wins, losses: s.pvp.losses + r.losses, tier: r.tierAfter };
     drawRankGauge(c, { x: L.panel.x + 20, y: y + 227, w: L.panel.w - 40, h: 18 }, after);
     ui.button(c, 'claim', main, '받기', () => app.claimOffline(false), { size: 21, fill: '#d0662c' }, 1);
     ui.button(c, 'claim-double', wide, app.ads ? '광고 보고 2배 받기' : '2배 받기 (체험)', () => app.claimOffline(true), { size: 14, fill: '#3f6a9a' }, 1);

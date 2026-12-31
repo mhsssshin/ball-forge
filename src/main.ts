@@ -2,15 +2,16 @@ import { DT, GAME_ID, TEST_HOOK } from './config';
 import { play, setMuted, unlockAudio, type Sound } from './game/audio/sfx';
 import { drawBackdrop } from './game/render/arena';
 import { ABILITY_SLOTS, Fx, POP_SEC, outlined } from './game/render/fx';
-import { CARD_GAP, CARD_H, abilityCells, battleLayout,computeView, forgeLayout, type View } from './game/render/layout';
+import { CARD_GAP, CARD_H, abilityCells, battleLayout,computeView, forgeLayout, introCards, type View } from './game/render/layout';
 import { drawScene } from './game/render/scene';
 import { circle, ink, poly } from './game/render/shapes';
 import { tierFrame } from './game/render/pvpArt';
-import { AUTO_FIGHT_SECONDS, SPIN_SECONDS, drawBattleHud, drawForge, drawModal, drawTierCard, idsFor, reelPos, type App, type Modal } from './game/render/screens';
+import { AUTO_FIGHT_SECONDS, SPIN_SECONDS, TEXT, drawBattleHud, drawDailyCard, drawForge, drawModal, drawTierCard, idsFor, reelPos, type App, type Modal } from './game/render/screens';
 import { Ui } from './game/render/ui';
 import { categoryOf, partDef } from './game/sim/data';
 import { ghostLoadout, pickGhost, type Ghost } from './game/sim/ghost';
-import { AIM_TICKS, createMatch, launch, stepMatch } from './game/sim/match';
+import { AIM_TICKS, createMatch, intervene, launch, stepMatch } from './game/sim/match';
+import { applyDailyResult, dailyCleared, dailyGhost, dateKey, rollSeason } from './game/sim/season';
 import { applyMatchResult, applyPvpResult, campaignMatch, claimOffline, equip, openBox,playerLoadout, slotFor, unequip, upgrade } from './game/sim/meta';
 import { ARENA, cooldown01, hashSim } from './game/sim/physics';
 import { makeRng } from './game/sim/rng';
@@ -66,7 +67,11 @@ function showEquipped(): void {
   app.scroll = Math.max(0, rowTop - (L.grid.h - CARD_H) / 2);
 }
 
+/** moves into a new month; waits until the time away has been settled in the season it started in */
+const syncSeason = (): void => { if (!holdLastSeen) rollSeason(save, Date.now()); };
+
 const persist = (): void => {
+  syncSeason();
   // an uncollected defence report keeps the old timestamp
   if (!save.pending && !holdLastSeen) save.lastSeen = Date.now();
   writeSave(save);
@@ -112,8 +117,39 @@ const app: App = {
   foe: null,
   get nickname() { return ghosts.nickname; },
   get online() { return ghosts.status === 'online'; },
+  get now() { return Date.now(); },
+  dailyDate: null,
+  keys: matchMedia('(hover: hover) and (pointer: fine)').matches,
+  get dashReady() {
+    const m = app.match;
+    return screen === 'battle' && !app.intro && !app.modal && m.phase === 'clash' && !m.dashUsed && m.sim.balls[0].hp > 0;
+  },
+  dash() {
+    if (!app.dashReady || !intervene(app.match)) return;
+    onEvents(app.match.sim.events.splice(0), false);
+    play('launch');
+  },
+  openDaily() {
+    if (app.modal?.kind === 'offline') return;
+    const date = dateKey(Date.now());
+    const foe = dailyGhost(date);
+    screen = 'battle';
+    app.intro = false;
+    app.modal = null;
+    app.foe = foe;
+    app.dailyDate = date;
+    aiming.on = false;
+    save.onboarded = true;
+    matchSeed = (Math.imul(matchSeed, 1664525) + 1013904223) >>> 0;
+    reset(createMatch(playerLoadout(save), ghostLoadout(foe), matchSeed, 1));
+    banner = { text: `VS ${foe.nickname} · ${dailyCleared(save, date) ? TEXT.dailyDone : TEXT.dailyPrize}`, t: 1.8 };
+    persist();
+    platform.gameplayStart();
+    play('launch');
+  },
   openPvp() {
     if (app.modal?.kind === 'offline') return;
+    syncSeason();
     screen = 'battle';
     app.intro = false;
     endTimer = -1;
@@ -138,11 +174,13 @@ const app: App = {
     if (m?.kind !== 'roulette') return;
     const foe = m.reel[m.reel.length - 1];
     app.foe = foe;
+    app.dailyDate = null;
     app.modal = null;
     save.onboarded = true;
     matchSeed = (Math.imul(matchSeed, 1664525) + 1013904223) >>> 0;
-    reset(createMatch(playerLoadout(save), ghostLoadout(foe), matchSeed, save.quick ? 1 : 3));
-    banner = { text: `VS ${foe.nickname}`, t: 1.4 };
+    // a ranked ghost match is always best of three, whatever the campaign mode says
+    reset(createMatch(playerLoadout(save), ghostLoadout(foe), matchSeed, 3));
+    banner = { text: `VS ${foe.nickname} · ${TEXT.bestOf3}`, t: 1.4 };
     persist();
     platform.gameplayStart();
     play('launch');
@@ -163,6 +201,7 @@ const app: App = {
   restart() {
     screen = 'battle';
     app.foe = null;
+    app.dailyDate = null;
     app.modal = null;
     app.intro = false;
     save.onboarded = true;
@@ -183,6 +222,7 @@ const app: App = {
     save.stage = Math.min(save.unlocked, Math.max(1, save.stage + delta));
     persist();
     app.foe = null;
+    app.dailyDate = null;
     if (app.intro) reset(demoMatch()); else app.restart();
   },
   toggleMode() {
@@ -325,7 +365,11 @@ function onEvents(events: SimEvent[], demo: boolean): void {
     if (e.type === 'matchEnd' && !settled) {
       settled = true;
       const won = e.team === 0;
-      if (app.foe) {
+      syncSeason();
+      if (app.dailyDate) {
+        const d = applyDailyResult(save, app.dailyDate, won);
+        resultModal = { kind: 'result', won, coins: d.coins, unlocked: null, doubled: false, daily: d };
+      } else if (app.foe) {
         const p = applyPvpResult(save, app.foe, won, m.sparks);
         resultModal = { kind: 'result', won, coins: p.coins, unlocked: null, doubled: false, pvp: p };
       } else {
@@ -396,8 +440,10 @@ function render(): void {
     drawBattleHud(c, view, ui, app, fx);
     if (app.intro || app.foe) tierFrame(c, a, save.pvp.tier, 4, 1);
     if (app.intro) {
-      drawTierCard(c, ui, { x: a.x + a.w * 0.07, y: a.y + a.h * 0.24, w: a.w * 0.86, h: 58 }, app);
-      outlined(c, 'BALL FORGE', a.x + a.w / 2, a.y + a.h * 0.14, a.w * 0.12, '#ffd23f', a.w - 16);
+      const cards = introCards(a);
+      drawTierCard(c, ui, cards.tier, app);
+      drawDailyCard(c, ui, cards.daily, app, clock);
+      outlined(c, 'BALL FORGE', a.x + a.w / 2, a.y + a.h * 0.12, a.w * 0.12, '#ffd23f', a.w - 16);
       const pulse = 1 + Math.sin(clock * 6) * 0.04;
       const w = a.w * 0.62 * pulse, h = 74 * pulse;
       ui.button(c, 'fight', { x: a.x + (a.w - w) / 2, y: a.y + a.h * 0.62, w, h }, 'FIGHT!', () => app.fight(), { size: 34, fill: '#e2452f' });
@@ -498,12 +544,20 @@ canvas.addEventListener('contextmenu', (e) => e.preventDefault());
 window.addEventListener('keydown', (e) => {
   // the nickname form keeps its own keys
   if (!nickBox.hidden) return;
+  if (e.code === 'KeyD' || e.code === 'ShiftLeft' || e.code === 'ShiftRight') {
+    if (!e.repeat) { unlockAudio(); app.dash(); }
+    return;
+  }
   if (e.code !== 'Space' && e.code !== 'Enter') return;
   e.preventDefault();
   if (e.repeat) return;
   unlockAudio();
   if (app.intro && !app.modal) app.fight();
-  else if (app.modal?.kind === 'result') { if (app.modal.pvp) app.openPvp(); else app.restart(); }
+  else if (app.modal?.kind === 'result') {
+    if (app.modal.pvp) app.openPvp();
+    else if (app.modal.daily && !dailyCleared(save, dateKey(Date.now()))) app.openDaily();
+    else app.restart();
+  }
   else if (app.modal?.kind === 'roulette') app.startPvp();
   else if (screen === 'battle' && !app.modal && app.match.phase === 'aim' && launch(app.match, aim ?? -Math.PI / 2)) onEvents(app.match.sim.events.splice(0), false);
 });
@@ -575,9 +629,13 @@ async function boot(): Promise<void> {
     get forge() { return { slot: app.slot, pick: app.pick, scroll: app.scroll, scrollMax: app.scrollMax }; },
     get match() {
       const m = app.match;
-      return { phase: m.phase, winner: m.winner, wins: [...m.wins], tick: m.sim.tick, hp: [m.sim.balls[0].hp, m.sim.balls[1].hp], hash: hashSim(m.sim) };
+      return { phase: m.phase, winner: m.winner, wins: [...m.wins], round: m.round, roundsToWin: m.roundsToWin, dashUsed: m.dashUsed, tick: m.sim.tick, hp: [m.sim.balls[0].hp, m.sim.balls[1].hp], hash: hashSim(m.sim) };
     },
     get view() { return { ...view }; },
+    get daily() {
+      const date = dateKey(Date.now());
+      return { date, nickname: dailyGhost(date).nickname, cleared: dailyCleared(save, date), playing: app.dailyDate };
+    },
     /** the player's ability bar: real cooldown 0..1, pop 0..1, the cell on screen and the last part that went off */
     get abilities() {
       const s = app.match.sim;
