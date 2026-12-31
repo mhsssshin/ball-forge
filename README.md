@@ -31,6 +31,7 @@
 - Phase 1 플레이 가능 MVP 구현 완료 (2026-12-28)
 - v0.2: 4슬롯 · 60파츠 · 큰 공 · 직선 물리 (2026-12-28)
 - v0.3: 고스트 PvP · 슬롯머신 매칭 · 6티어 · PvP 방어 리포트 (2026-12-28) — 남은 항목은 [`IMPROVEMENTS.md`](IMPROVEMENTS.md)
+- v0.4: 플레이 피드백 — 첫 승리 전 상대 HP 70%·1판제, 모든 피해에 숫자, 파츠 발동 아이콘·쿨다운 바 (2026-12-31)
 - 유저 고스트를 켜려면 [`supabase/ball_forge_ghosts.sql`](supabase/ball_forge_ghosts.sql)을 Supabase SQL Editor에서 한 번 실행 (없어도 내장 고스트로 동작)
 
 ## 개발

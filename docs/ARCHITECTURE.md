@@ -5,7 +5,7 @@
 - **TypeScript 5 + Vite 5** (`base: './'`), **HTML5 Canvas 2D**, **Web Audio API**
 - **런타임 의존성 0**
 - **CrazyGames HTML5 SDK v3** 호환 래퍼(`src/platform/crazygames.ts`) + 로컬 스텁 폴백
-- **테스트:** Vitest (`tests/sim/*`, `tests/platform/*`) + Playwright (`e2e/smoke.mjs` 4해상도, `e2e/fallback.mjs` 서버 장애 4종, `e2e/parts.mjs` 60파츠)
+- **테스트:** Vitest (`tests/sim/*`, `tests/platform/*`) + Playwright (`e2e/smoke.mjs` 5해상도, `e2e/fallback.mjs` 서버 장애 4종, `e2e/parts.mjs` 60파츠)
 - **게임 ID:** `ball-forge` · **세이브 키:** `ball_forge_save_v1` (내용 버전 `v: 2`) · **테스트 훅:** `window.__bf`
 
 ## 2. 결정론 `sim` / `render` 분리
@@ -24,6 +24,7 @@ src/
       auras.ts        # 시간에 따라 작동하는 몸 파츠
       walls.ts        # 벽 발동, 장판·함정
       physics.ts      # 60Hz 스텝, 벽/공 반사, 해시
+      cooldown.ts     # HUD용 파츠 쿨다운 0..1 (sim 값에서 읽음). 발동은 `proc` 이벤트, 해시에 미포함
       match.ts        # aim -> clash -> roundEnd -> matchEnd
       meta.ts         # 4슬롯 장착, 세이브 이전, 상자, 강화, PvP 보상, 방어 리포트
       rank.ts         # 6티어 판정, Elo, 다음 티어 게이지
