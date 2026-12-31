@@ -54,6 +54,10 @@ async function run(name, { save = null, iframe = false, noRaf = false, block = '
   }
   await page.screenshot({ path: `e2e/out/boot-${name.replaceAll(' ', '-')}.png` });
   if (block === 'always') {
+    // the panel names the actual cause
+    const diag = await page.textContent('#fail .diag');
+    console.log(`${name}: ${diag}`);
+    if (!diag.includes('bundle failed to load')) failures.push(`${name}: diagnostic line says "${diag}"`);
     // the reset button needs two presses, keeps a copy and removes the save
     await page.evaluate(() => localStorage.setItem('ball_forge_save_v1', '{"v":2}'));
     await page.click('#fail button:nth-of-type(2)');
