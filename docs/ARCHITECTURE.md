@@ -47,6 +47,7 @@ supabase/ball_forge_ghosts.sql
 
 ## 2.1 고스트 저장 (`platform/ghosts.ts`)
 
+- 기본은 꺼짐(`GHOSTS_REMOTE`, `createGhostService({ remote })`): 상태가 `offline`에서 시작해 `fetch`를 한 번도 부르지 않는다. 아래는 켰을 때의 동작이다.
 - PostgREST를 `fetch`로 직접 호출(SDK 없음). 헤더는 publishable key `apikey` 하나.
 - `localStorage` 키 `ball_forge_ghost_v1`: `playerId`, `nickname`, 올릴 행 `snapshot`, 받아 둔 `pool`.
 - `refresh()` 성공 뒤에만 upsert. 첫 실패에서 세션 전체를 `offline`으로 바꿔 콘솔에는 브라우저의 실패 줄 하나만 남는다.

@@ -46,7 +46,7 @@
 - v0.4: 플레이 피드백 — 첫 승리 전 상대 HP 70%·1판제, 모든 피해에 숫자, 파츠 발동 아이콘·쿨다운 바 (2026-12-31)
 - v0.5: 플레이 피드백 — 라운드당 1회 대시, PvP 3선승, 월간 티어 시즌, 일일 고스트 도전 (2026-12-31)
 - v0.6: 플레이 피드백 — 영어 UI 전면 전환, 907×510 가독성 정비, 로딩 실패 진단 한 줄 (2026-12-31)
-- 유저 고스트를 켜려면 [`supabase/ball_forge_ghosts.sql`](supabase/ball_forge_ghosts.sql)을 Supabase SQL Editor에서 한 번 실행 (없어도 내장 고스트로 동작)
+- 유저 고스트를 켜려면 [`supabase/ball_forge_ghosts.sql`](supabase/ball_forge_ghosts.sql)을 Supabase SQL Editor에서 한 번 실행하고 `VITE_GHOSTS_REMOTE=1`로 빌드 (시험은 URL `?ghostsRemote=1`). 기본은 꺼짐: 네트워크 요청 없이 내장 고스트로 동작
 
 ## 개발
 
@@ -57,6 +57,8 @@ npm run typecheck
 npm test           # 결정론 sim 단위 테스트
 npm run build      # dist/
 npm run test:e2e   # 빌드 후: 390×844 / 844×390 / 907×510 / 1280×720 / 370×208 스모크
+node e2e/smoke.mjs 390x844 # 한 해상도만 (포트가 달라 여러 개를 동시에 실행 가능)
+node e2e/local.mjs # 빌드 후: 기본 빌드의 외부 네트워크 요청 0건 검사
 node e2e/parts.mjs # 빌드 후: 60파츠 실행 오류 + v1 세이브 이전 검사
 node e2e/fallback.mjs # 빌드 후: Supabase 404/401/차단/무응답에서 PvP 동작
 node e2e/media.mjs <출력 폴더>  # 허브 썸네일 생성
