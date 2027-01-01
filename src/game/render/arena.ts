@@ -71,6 +71,14 @@ export function drawBackdrop(c: C, W: number, H: number, t: number): void {
   c.save();
   c.globalAlpha = 0.06; c.fillStyle = '#ffffff';
   for (let x = -H; x < W; x += 56) { poly(c, [x, H, x + 26, H, x + 26 + H, 0, x + H, 0]); c.fill(); }
+  // forge glow from below and darker edges give the page depth
+  c.globalAlpha = 1;
+  const glow = c.createRadialGradient(W / 2, H * 1.08, 20, W / 2, H * 1.08, Math.max(W, H) * 0.7);
+  glow.addColorStop(0, '#ff7a3d38'); glow.addColorStop(1, '#ff7a3d00');
+  c.fillStyle = glow; c.fillRect(0, 0, W, H);
+  const edge = c.createRadialGradient(W / 2, H / 2, Math.min(W, H) * 0.45, W / 2, H / 2, Math.max(W, H) * 0.75);
+  edge.addColorStop(0, '#05030a00'); edge.addColorStop(1, '#05030a88');
+  c.fillStyle = edge; c.fillRect(0, 0, W, H);
   c.globalAlpha = 0.5;
   for (let i = 0; i < 16; i++) {
     const x = (i * 137.5) % W, y = H - ((t * (14 + (i % 5) * 7) + i * 61) % (H + 20));

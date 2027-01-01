@@ -8,7 +8,7 @@ import type { Rect } from './layout';
 import { INK, ink, poly, star } from './shapes';
 import { tierName } from '../i18n';
 import { TEXT, gapText } from './strings';
-import { box } from './ui';
+import { box, roundPath } from './ui';
 import { drawWeapon } from './weaponArt';
 
 type C = CanvasRenderingContext2D;
@@ -31,9 +31,16 @@ export function drawTierBadge(c: C, tier: TierId, x: number, y: number, r: numbe
 /** tier-coloured inner frame for cards and the arena */
 export function tierFrame(c: C, r: Rect, tier: TierId, width = 3, inset = 3): void {
   c.save();
+  const q = { x: r.x + inset, y: r.y + inset, w: r.w - inset * 2, h: r.h - inset * 2 };
+  roundPath(c, q, 9);
   c.lineWidth = width;
   c.strokeStyle = tierDef(tier).color;
-  c.strokeRect(r.x + inset, r.y + inset, r.w - inset * 2, r.h - inset * 2);
+  c.stroke();
+  // a thin lit line inside the tier colour reads as a metal edge
+  roundPath(c, { x: q.x + width / 2 + 0.5, y: q.y + width / 2 + 0.5, w: q.w - width - 1, h: q.h - width - 1 }, 7);
+  c.lineWidth = 1;
+  c.strokeStyle = '#ffffff38';
+  c.stroke();
   c.restore();
 }
 

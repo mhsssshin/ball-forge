@@ -93,11 +93,21 @@ export function drawBall(c: C, x: number, y: number, r: number, o: BallLook): vo
   c.save();
   c.clip();
   circle(c, -r * 0.13, -r * 0.17, r * 0.98); c.fillStyle = b.color; c.fill();
-  circle(c, -r * 0.36, -r * 0.42, r * 0.52); c.fillStyle = b.light + '99'; c.fill();
+  const lit = c.createRadialGradient(-r * 0.38, -r * 0.46, 0, -r * 0.38, -r * 0.46, r * 0.8);
+  lit.addColorStop(0, b.light); lit.addColorStop(0.45, b.light + '88'); lit.addColorStop(1, b.light + '00');
+  circle(c, 0, 0, r); c.fillStyle = lit; c.fill();
   texture(c, o.base, r, hurt);
+  // form shadow over body and pattern alike, so the surface reads as a sphere
+  const dim = c.createRadialGradient(-r * 0.25, -r * 0.35, r * 0.55, -r * 0.1, -r * 0.15, r * 1.3);
+  dim.addColorStop(0, '#150d1c00'); dim.addColorStop(0.65, '#150d1c22'); dim.addColorStop(1, '#150d1c88');
+  circle(c, 0, 0, r); c.fillStyle = dim; c.fill();
+  // light bounced back from the forge floor
+  c.beginPath(); c.arc(0, 0, r * 0.9, 0.5, 2.1); c.lineWidth = r * 0.12; c.strokeStyle = '#ffb34755'; c.stroke();
   c.restore();
   face(c, o.base, r, o.look ?? -Math.PI / 2, hurt);
   c.beginPath(); c.ellipse(-r * 0.56, -r * 0.6, r * 0.2, r * 0.09, -0.75, 0, TAU); c.fillStyle = '#ffffffdd'; c.fill();
+  circle(c, -r * 0.72, -r * 0.34, r * 0.045); c.fillStyle = '#ffffffcc'; c.fill();
+  c.beginPath(); c.arc(0, 0, r * 0.87, 3.5, 4.5); c.lineWidth = r * 0.035; c.lineCap = 'round'; c.strokeStyle = '#ffffff77'; c.stroke();
   circle(c, 0, 0, r); c.lineWidth = r * 0.13; c.strokeStyle = INK; c.stroke();
   c.beginPath(); c.arc(0, 0, r * 0.86, 0.35, 1.45); c.lineWidth = r * 0.05; c.strokeStyle = b.light; c.stroke();
   if ((o.flash ?? 0) > 0) { circle(c, 0, 0, r); c.fillStyle = `rgba(255,255,255,${Math.min(0.85, o.flash!)})`; c.fill(); }

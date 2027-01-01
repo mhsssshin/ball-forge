@@ -568,6 +568,11 @@ function render(): void {
     if (app.intro || app.foe) tierFrame(c, a, save.pvp.tier, 4, 1);
     if (app.intro) {
       const cards = introCards(a);
+      // the attract fight steps back so that the title and cards read first
+      const dim = c.createLinearGradient(0, a.y, 0, a.y + a.h);
+      dim.addColorStop(0, '#0b0712b0'); dim.addColorStop(0.25, '#0b071240'); dim.addColorStop(0.75, '#0b071240'); dim.addColorStop(1, '#0b0712a0');
+      c.fillStyle = dim;
+      c.fillRect(a.x, a.y, a.w, a.h);
       drawTierCard(c, ui, cards.tier, app);
       drawDailyCard(c, ui, cards.daily, app, clock);
       drawCheckinCard(c, ui, cards.checkin, app, clock);

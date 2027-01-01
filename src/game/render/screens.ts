@@ -16,7 +16,7 @@ import { drawMiniBall, drawRankGauge, drawReel, drawTierBadge, tierFrame } from 
 import { INK, circle, ink } from './shapes';
 import { CATEGORY_LABELS, SLOT_LABELS, TEXT, rewardText, unlockText, winStreakText } from './strings';
 import { drawSettings, gearButton } from './settingsArt';
-import { box, type Ui } from './ui';
+import { box, roundPath, type Ui } from './ui';
 import { champName, partName, partTrait, tierName } from '../i18n';
 import { drawWallIcon } from './wallArt';
 import { drawWeapon } from './weaponArt';
@@ -138,6 +138,18 @@ function abilityBar(c: C, r: Rect, s: SimState, team: Team, fx: Fx, mine: boolea
   });
 }
 
+/** a glassy health bar: lit top, shaded foot, quarter ticks and a bright leading edge */
+function hpFill(c: C, r: Rect, f: number, color: string): void {
+  const w = r.w * Math.min(1, f);
+  c.fillStyle = color; c.fillRect(r.x, r.y, w, r.h);
+  const g = c.createLinearGradient(0, r.y, 0, r.y + r.h);
+  g.addColorStop(0, '#ffffff66'); g.addColorStop(0.45, '#ffffff00'); g.addColorStop(1, '#00000050');
+  c.fillStyle = g; c.fillRect(r.x, r.y, w, r.h);
+  c.fillStyle = '#150d1c55';
+  for (let i = 1; i < 4; i++) c.fillRect(r.x + (r.w * i) / 4 - 0.5, r.y, 1, r.h);
+  if (f > 0 && f < 1) { c.fillStyle = '#ffffffcc'; c.fillRect(r.x + w - 2, r.y, 2, r.h); }
+}
+
 function fighterPanel(c: C, r: Rect, name: string, s: SimState, team: Team, fx: Fx, wins: number, need: number, color: string, tier: TierId | null): void {
   const { hp } = s.balls[team];
   const max = maxHpOf(s.loadouts[team]);
@@ -156,8 +168,7 @@ function fighterPanel(c: C, r: Rect, name: string, s: SimState, team: Team, fx: 
   const bar = { x: r.x + 8, y: r.y + 28, w: r.w - 16, h: 19 };
   box(c, bar, INK, 6, 3);
   const f = Math.max(0, hp / max);
-  c.fillStyle = color; c.fillRect(bar.x + 2, bar.y + 2, (bar.w - 4) * f, bar.h - 4);
-  c.fillStyle = '#ffffff55'; c.fillRect(bar.x + 2, bar.y + 2, (bar.w - 4) * f, 4);
+  hpFill(c, { x: bar.x + 2, y: bar.y + 2, w: bar.w - 4, h: bar.h - 4 }, f, color);
   outlined(c, `${Math.ceil(hp)} / ${max}`, bar.x + bar.w / 2, bar.y + bar.h / 2 + 1, 15, '#fff', bar.w);
   abilityBar(c, r, s, team, fx, team === 0);
   if (narrow && need > 1) outlined(c, TEXT.wins, r.x + r.w / 2 - 2, r.y + 106, FONT.label, '#b9aed8', r.w / 2 - 8, 'right');
@@ -301,7 +312,14 @@ function preview(c: C, p: Rect, s: SaveData, t: number, landscape: boolean): voi
   c.save();
   c.beginPath(); c.rect(p.x + 2, p.y + 2, p.w - 4, p.h - 4); c.clip();
   c.translate(cx, cy);
-  circle(c, 0, 0, R * 2.1); c.fillStyle = '#ffb34718'; c.fill();
+  // forge spotlight and a pedestal under the ball
+  const light = c.createRadialGradient(0, -R * 0.4, R * 0.3, 0, 0, R * 2.4);
+  light.addColorStop(0, '#ffd28a55'); light.addColorStop(0.55, '#ffb34720'); light.addColorStop(1, '#ffb34700');
+  circle(c, 0, 0, R * 2.4); c.fillStyle = light; c.fill();
+  for (const [dy, rx, fill] of [[1.34, 1.55, '#150d1c'], [1.24, 1.5, '#6d5f8f'], [1.2, 1.25, '#8a7cb0']] as const) {
+    c.beginPath(); c.ellipse(0, R * dy, R * rx, R * rx * 0.22, 0, 0, Math.PI * 2); c.fillStyle = fill; c.fill();
+  }
+  c.beginPath(); c.ellipse(0, R * 1.16, R * 0.85, R * 0.15, 0, 0, Math.PI * 2); c.fillStyle = '#00000066'; c.fill();
   c.scale(R / 56, R / 56);
   const state = { ...IDLE_AURA, calm: (t * 3) % 10 };
   if (s.aura) drawAura(c, s.aura, 0, 0, 56, t, 'under', state, false);
@@ -368,6 +386,10 @@ export function drawForge(c: C, v: View, ui: Ui, app: App, t: number): void {
     // a sliver at the edge is drawn but cannot be tapped by accident
     ui.button(c, `part-${id}`, r, '', () => app.choose(id), { ...style, hit: bottom - top < 24 ? { x: 0, y: 0, w: 0, h: 0 } : style.hit });
     c.save();
+    // a plate tinted with the part colour seats the icon
+    circle(c, r.x + r.w / 2, r.y + 33, 25);
+    c.fillStyle = '#150d1c55'; c.fill();
+    c.lineWidth = 1.5; c.strokeStyle = partDef(id).color + (owned ? '99' : '33'); c.stroke();
     if (!owned) c.globalAlpha = 0.45;
     drawPartIcon(c, id, r.x + r.w / 2, r.y + 33, 19);
     c.restore();
@@ -422,6 +444,11 @@ export function drawModal(c: C, v: View, ui: Ui, app: App, t: number): void {
   c.fillRect(0, 0, v.W, v.H);
   ui.region('dim', { x: 0, y: 0, w: 0, h: 0 }, 1);
   box(c, L.panel, '#3a2c58', 20, 6);
+  // warm light falling on the header of the dialog
+  const head = c.createRadialGradient(L.panel.x + L.panel.w / 2, L.panel.y, 10, L.panel.x + L.panel.w / 2, L.panel.y, L.panel.w * 0.7);
+  head.addColorStop(0, '#ffb34736'); head.addColorStop(1, '#ffb34700');
+  roundPath(c, { x: L.panel.x + 4, y: L.panel.y + 4, w: L.panel.w - 8, h: L.panel.h * 0.6 }, 16);
+  c.fillStyle = head; c.fill();
   const cx = L.panel.x + L.panel.w / 2, y = L.panel.y, w = L.panel.w - 24;
   const [main, left, right] = L.buttons;
   const wide = { x: left.x, y: left.y, w: right.x + right.w - left.x, h: left.h };

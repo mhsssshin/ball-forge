@@ -49,7 +49,17 @@ export function drawScene(c: C, s: SimState, fx: Fx, rect: Rect, t: number): voi
     const foe = s.balls[b.team === 0 ? 1 : 0];
     const aura = b.decoy ? null : l.aura;
     const state: AuraState = { shield: b.shield, hp: b.hp / b.maxHp, calm: b.calm, dir: Math.atan2(b.vy, b.vx) };
-    c.beginPath(); c.ellipse(b.x + 6, b.y + b.r * 0.86, b.r * 0.95, b.r * 0.32, 0, 0, Math.PI * 2); c.fillStyle = '#00000055'; c.fill();
+    // soft contact shadow with a darker core, and a faint pool of the team colour
+    c.save();
+    c.translate(b.x + 6, b.y + b.r * 0.9);
+    c.scale(1, 0.36);
+    const shadow = c.createRadialGradient(0, 0, b.r * 0.2, 0, 0, b.r * 1.35);
+    shadow.addColorStop(0, '#000000aa'); shadow.addColorStop(0.6, '#00000055'); shadow.addColorStop(1, '#00000000');
+    circle(c, 0, 0, b.r * 1.35); c.fillStyle = shadow; c.fill();
+    c.restore();
+    const pool = c.createRadialGradient(b.x, b.y, b.r, b.x, b.y, b.r * 1.9);
+    pool.addColorStop(0, b.team === 0 ? '#4de1ff30' : '#ff4d6a30'); pool.addColorStop(1, '#00000000');
+    circle(c, b.x, b.y, b.r * 1.9); c.fillStyle = pool; c.fill();
     if (aura) drawAura(c, aura, b.x, b.y, b.r, t, 'under', state);
     // team ring: cyan is the player, red the champion
     circle(c, b.x, b.y, b.r + 6); c.lineWidth = 4; c.strokeStyle = b.team === 0 ? '#4de1ff' : '#ff4d6a'; c.setLineDash(b.decoy ? [8, 8] : []); c.stroke(); c.setLineDash([]);

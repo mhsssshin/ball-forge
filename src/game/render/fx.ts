@@ -237,6 +237,9 @@ export class Fx {
       circle(c, r.x, r.y, 10 + r.r * k);
       c.lineWidth = 12 * (1 - k) + 3; c.strokeStyle = INK; c.stroke();
       c.lineWidth = 9 * (1 - k) + 1; c.strokeStyle = r.color; c.stroke();
+      // a second, thinner wave trailing inside
+      circle(c, r.x, r.y, 6 + r.r * k * 0.68);
+      c.lineWidth = 3 * (1 - k) + 0.5; c.strokeStyle = '#ffffff99'; c.stroke();
     }
     c.globalAlpha = 1;
     for (const l of this.lines) {
@@ -250,6 +253,21 @@ export class Fx {
     }
     for (const b of this.bursts) {
       const k = Math.min(1, b.life * 8);
+      // heat bloom and thin streaks around the impact
+      c.save();
+      c.globalCompositeOperation = 'lighter';
+      const bloom = c.createRadialGradient(b.x, b.y, 0, b.x, b.y, b.size * 1.7);
+      bloom.addColorStop(0, b.color + 'aa'); bloom.addColorStop(1, b.color + '00');
+      c.globalAlpha = k;
+      circle(c, b.x, b.y, b.size * 1.7); c.fillStyle = bloom; c.fill();
+      c.beginPath();
+      for (let i = 0; i < 8; i++) {
+        const a = b.rot * 2 + (i * Math.PI) / 4, from = b.size * (1.05 + (i % 2) * 0.2), to = from + b.size * (0.35 + (i % 3) * 0.18) * k;
+        c.moveTo(b.x + Math.cos(a) * from, b.y + Math.sin(a) * from);
+        c.lineTo(b.x + Math.cos(a) * to, b.y + Math.sin(a) * to);
+      }
+      c.lineWidth = 3; c.lineCap = 'round'; c.strokeStyle = '#fff2c0'; c.stroke();
+      c.restore();
       star(c, b.x, b.y, 11, b.size * k, b.size * 0.5 * k, b.rot); ink(c, b.color, 5);
       star(c, b.x, b.y, 9, b.size * 0.6 * k, b.size * 0.3 * k, b.rot + 0.3); c.fillStyle = '#fff7d6'; c.fill();
       if (b.word) outlined(c, b.word, b.x, b.y - b.size * 0.55, Math.min(60, b.size * 0.55), '#ffffff');
@@ -259,6 +277,9 @@ export class Fx {
       if (p.shape === 'spark') {
         c.lineCap = 'round'; c.beginPath(); c.moveTo(p.x, p.y); c.lineTo(p.x - p.vx * 0.05, p.y - p.vy * 0.05);
         c.lineWidth = p.size; c.strokeStyle = p.color; c.stroke();
+        // white-hot head
+        c.beginPath(); c.moveTo(p.x, p.y); c.lineTo(p.x - p.vx * 0.016, p.y - p.vy * 0.016);
+        c.lineWidth = p.size * 0.5; c.strokeStyle = '#ffffff'; c.stroke();
       } else if (p.shape === 'chip') {
         c.save(); c.translate(p.x, p.y); c.rotate(p.rot); poly(c, [p.size, 0, -p.size * 0.7, p.size * 0.6, -p.size * 0.5, -p.size * 0.7]); ink(c, p.color, 2.5); c.restore();
       } else { circle(c, p.x, p.y, p.size * (p.life / p.max)); ink(c, p.color, 2); }
