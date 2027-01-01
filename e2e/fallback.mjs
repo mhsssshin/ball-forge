@@ -1,4 +1,4 @@
-// Ghost PvP with a broken Supabase: node e2e/fallback.mjs (after npm run build).
+// Ghost PvP with online ghosts switched on and a broken Supabase: node e2e/fallback.mjs (after npm run build).
 // Missing table, rejected key, blocked request and a server that never answers must all play the same:
 // built-in ghosts, one request, no page error and at most the browser's own line for the failed request.
 import { chromium } from 'playwright';
@@ -16,7 +16,8 @@ const cases = {
   silent: () => {},
 };
 
-for (const [name, handler] of Object.entries(cases)) {
+// one context per case, all at once
+await Promise.all(Object.entries(cases).map(async ([name, handler]) => {
   const context = await browser.newContext({ viewport: { width: 390, height: 844 } });
   let requests = 0;
   await context.route('https://*.supabase.co/**', (route) => { if (route.request().method() !== 'OPTIONS') requests++; return handler(route); });
@@ -25,7 +26,7 @@ for (const [name, handler] of Object.entries(cases)) {
   page.on('pageerror', (e) => failures.push(`${name} pageerror ${e.message}`));
   page.on('console', (m) => { if (m.type() === 'error' || m.type() === 'warning') errors.push(m.text()); });
   const t0 = Date.now();
-  await page.goto(`http://localhost:${PORT}/`);
+  await page.goto(`http://localhost:${PORT}/?ghostsRemote=1`);
   await page.waitForFunction(() => window.__bf && window.__bf.widgets.length > 0);
   const boot = Date.now() - t0;
   const click = async (id) => {
@@ -49,7 +50,7 @@ for (const [name, handler] of Object.entries(cases)) {
   if (errors.length > 1 || errors.some((e) => !e.startsWith('Failed to load resource'))) failures.push(`${name} console: ${errors.join(' | ')}`);
   console.log(`${name}: boot ${boot}ms, requests ${requests}, console lines ${errors.length}, pool ${state.pvp.pool}, record ${state.rank.wins}-${state.rank.losses}`);
   await context.close();
-}
+}));
 
 await browser.close();
 await new Promise((ok) => server.httpServer.close(ok));

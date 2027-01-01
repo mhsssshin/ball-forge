@@ -2,8 +2,10 @@
  * Ghost profile and pool. localStorage is always written; Supabase (plain REST, no SDK) is best effort.
  * The first failed request of a session (blocked, offline, timeout, 401, missing table) turns the network
  * off until the next load, so the game never waits on it and the console is not flooded.
+ * Without `remote` (the default, see GHOSTS_REMOTE) no request is ever made.
  * Ghosts built into the game keep matchmaking and the offline defence working without any server.
  */
+import { GHOSTS_REMOTE } from '../config';
 import { cleanNickname, mergePool, sanitizeGhost, type Ghost, type GhostBuild } from '../game/sim/ghost';
 import type { SaveData } from '../game/sim/types';
 
@@ -19,6 +21,8 @@ const POOL_LIMIT = 60;
 export type NetStatus = 'unknown' | 'online' | 'offline';
 
 export interface GhostEnv {
+  /** use the server at all; defaults to GHOSTS_REMOTE */
+  remote?: boolean;
   fetch?: (url: string, init: RequestInit) => Promise<Response>;
   storage?: Pick<Storage, 'getItem' | 'setItem'>;
   random?: () => number;
@@ -55,6 +59,7 @@ export function ghostRow(playerId: string, nickname: string, s: SaveData) {
 }
 
 export function createGhostService(env: GhostEnv = {}) {
+  const remote = env.remote ?? GHOSTS_REMOTE;
   const storage = env.storage ?? browserStorage;
   const random = env.random ?? Math.random;
   const send = env.fetch ?? ((url: string, init: RequestInit) => fetch(url, init));
@@ -68,9 +73,10 @@ export function createGhostService(env: GhostEnv = {}) {
 
   const playerId = typeof stored.playerId === 'string' && UUID.test(stored.playerId) ? stored.playerId : (env.uuid?.() ?? makeUuid(random));
   let nickname = cleanNickname(stored.nickname) ?? randomNickname(random);
-  let online: Ghost[] = (Array.isArray(stored.pool) ? stored.pool : []).map(sanitizeGhost).filter((g): g is Ghost => !!g);
+  let online: Ghost[] = (remote && Array.isArray(stored.pool) ? stored.pool : []).map(sanitizeGhost).filter((g): g is Ghost => !!g);
   let snapshot: ReturnType<typeof ghostRow> | null = null;
-  let status: NetStatus = 'unknown';
+  // 'offline' is final for a session: starting there keeps refresh, flush and sync off the network
+  let status: NetStatus = remote ? 'unknown' : 'offline';
   let probe: Promise<boolean> | null = null;
   let sent = '';
   let timer: ReturnType<typeof setTimeout> | undefined;

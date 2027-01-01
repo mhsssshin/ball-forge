@@ -12,7 +12,7 @@ const memory = () => {
 };
 const reply = (status: number, body: unknown = []) => ({ ok: status >= 200 && status < 300, status, json: async () => body }) as Response;
 const onboarded = () => ({ ...defaultSave(T0), onboarded: true });
-const service = (fetch: GhostEnv['fetch'], storage: GhostEnv['storage'] = memory()) => createGhostService({ fetch, storage, uuid: () => ID, random: () => 0.5 });
+const service = (fetch: GhostEnv['fetch'], storage: GhostEnv['storage'] = memory()) => createGhostService({ remote: true, fetch, storage, uuid: () => ID, random: () => 0.5 });
 
 afterEach(() => vi.useRealTimers());
 
@@ -27,8 +27,8 @@ describe('profile', () => {
     expect(saved.snapshot.build_json).toMatchObject({ base: 'heavy', weapon1: 'blade', weapon2: 'spike', aura: 'shield' });
     expect(a.rename('  대장장이  ')).toBe(true);
     expect(a.rename(' ')).toBe(false);
-    expect(createGhostService({ fetch: async () => reply(404), storage }).nickname).toBe('대장장이');
-    expect(createGhostService({ fetch: async () => reply(404), storage }).playerId).toBe(ID);
+    expect(createGhostService({ remote: true, fetch: async () => reply(404), storage }).nickname).toBe('대장장이');
+    expect(createGhostService({ remote: true, fetch: async () => reply(404), storage }).playerId).toBe(ID);
   });
   it('publishes levels and ranking', () => {
     const s = onboarded();
@@ -81,8 +81,34 @@ describe('fallback', () => {
   });
 });
 
+const row = { player_id: 'other', nickname: 'RealPlayer', build_json: { base: 'iron', weapon1: 'axe' }, rating: 1010, wins: 2, losses: 1, tier: 'bronze' };
+
+describe('remote off (the default)', () => {
+  it('never calls fetch and plays against the 30 built-in ghosts', async () => {
+    vi.useFakeTimers();
+    const storage = memory();
+    const spy = vi.fn(async () => reply(200, []));
+    const g = createGhostService({ storage, fetch: spy, uuid: () => ID, random: () => 0.5 });
+    expect(g.status).toBe('offline');
+    expect(await g.refresh()).toBe(false);
+    for (let i = 0; i < 3; i++) { g.sync(onboarded()); await vi.advanceTimersByTimeAsync(DEBOUNCE_MS * 2); }
+    expect(g.rename('Smith')).toBe(true);
+    expect(await g.flush()).toBe(false);
+    await vi.advanceTimersByTimeAsync(DEBOUNCE_MS * 2);
+    expect(spy).not.toHaveBeenCalled();
+    expect(g.status).toBe('offline');
+    expect(g.pool()).toHaveLength(30);
+    expect(JSON.parse(storage.data.get(GHOST_KEY)!)).toMatchObject({ nickname: 'Smith', snapshot: { build_json: { weapon1: 'blade' } } });
+    expect(computeOffline(onboarded(), T0 + 3_600_000, g.pool())).toEqual(computeOffline(onboarded(), T0 + 3_600_000));
+  });
+  it('ignores ghosts downloaded by an earlier online session', async () => {
+    const storage = memory();
+    await service(async () => reply(200, [row]), storage).refresh();
+    expect(createGhostService({ storage }).pool()).toHaveLength(30);
+  });
+});
+
 describe('online', () => {
-  const row = { player_id: 'other', nickname: 'RealPlayer', build_json: { base: 'iron', weapon1: 'axe' }, rating: 1010, wins: 2, losses: 1, tier: 'bronze' };
 
   it('adds other players to the pool and caches them', async () => {
     const storage = memory();
