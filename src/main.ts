@@ -21,7 +21,7 @@ import type { MatchState, PartId, SimEvent, SlotId } from './game/sim/types';
 import { platform } from './platform/crazygames';
 import { createGhostService } from './platform/ghosts';
 import { runOffline } from './platform/offline';
-import { loadSave, writeSave } from './platform/storage';
+import { hasLocalSave, loadSave, recoverSave, writeSave } from './platform/storage';
 
 /** cards that scroll past before the reel stops */
 const REEL_LENGTH = 26;
@@ -40,6 +40,10 @@ function resize(): void {
 }
 
 const save = loadSave(Date.now());
+/** nothing usable in localStorage, and not because the player has just reset the save */
+const wantsCloud = !hasLocalSave() && !(window as unknown as { __bfReset?: boolean }).__bfReset;
+/** until the SDK has answered, writing the new save would replace the CrazyGames copy it may still find */
+let holdWrites = wantsCloud;
 const ghosts = createGhostService();
 const fx = new Fx();
 const ui = new Ui();
@@ -50,7 +54,8 @@ let settled = false;
 let resultModal: Modal | null = null;
 let banner = { text: '', t: 0 };
 let clock = 0;
-let matchSeed = (save.seed + save.wins * 31 + save.losses * 17) >>> 0;
+const firstSeed = (): number => (save.seed + save.wins * 31 + save.losses * 17) >>> 0;
+let matchSeed = firstSeed();
 let paused = false;
 /** true until the offline defence is settled: lastSeen must survive until then */
 let holdLastSeen = true;
@@ -76,7 +81,7 @@ const persist = (): void => {
   syncSeason();
   // an uncollected defence report keeps the old timestamp
   if (!save.pending && !holdLastSeen) save.lastSeen = Date.now();
-  writeSave(save);
+  if (!holdWrites) writeSave(save);
   ghosts.sync(save);
 };
 
@@ -345,6 +350,24 @@ async function offlineCheck(): Promise<void> {
   checkingOffline = holdLastSeen = false;
   persist();
   showReport();
+}
+
+/**
+ * Runs once the SDK is ready. Normally that is before the first match; an SDK slower than the boot limit still
+ * brings the old progress back, in place of the minutes played on the new save.
+ */
+function recoverFromCloud(): void {
+  if (!wantsCloud) return;
+  const late = !holdWrites;
+  holdWrites = false;
+  const found = recoverSave(Date.now());
+  if (!found) return;
+  Object.assign(save, found);
+  matchSeed = firstSeed();
+  app.pick = save[app.slot] ?? idsFor(app.slot)[0];
+  if (!late) return;
+  setMuted(save.muted);
+  void offlineCheck();
 }
 
 /** the day the home screen was last shown */
@@ -634,7 +657,8 @@ async function boot(): Promise<void> {
     const bar = loadingBar();
     bar.set(0.3);
     // an SDK that never answers must not hold the game
-    try { await Promise.race([platform.init(), new Promise<void>((ok) => setTimeout(ok, 5000))]); } catch (e) { failed('platform', e); }
+    try { await Promise.race([platform.init().then(recoverFromCloud), new Promise<void>((ok) => setTimeout(ok, 5000))]); } catch (e) { failed('platform', e); }
+    holdWrites = false;
     platform.loadingStart();
     bar.set(0.7);
     step('resize', resize);

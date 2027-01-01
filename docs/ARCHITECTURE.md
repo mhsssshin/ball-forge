@@ -56,7 +56,14 @@ supabase/ball_forge_ghosts.sql
 - 내려받은 행은 `sanitizeGhost()`로 검증하고 티어는 다시 계산한다.
 - 시뮬레이션(`sim`)은 네트워크를 모른다. 풀은 인자로 받는다.
 
-## 2.2 세이브 추가 필드
+## 2.2 세이브 저장 (`platform/storage.ts`)
+
+- 읽기: localStorage → `_bak` → CrazyGames SDK Data → 새 세이브. 쓰기: 직전 값을 `_bak`에, 새 값을 localStorage와 SDK Data에.
+- SDK Data는 `platform.dataAvailable`일 때만 접근한다(CrazyGames 호스트 + 시험 쓰기·읽기 성공). 예외는 모두 무시한다.
+- `createSaveStore({ local, cloud })`에 가짜 저장소를 넣어 테스트한다.
+- `main.ts`는 로컬 세이브가 없으면 `platform.init()`이 끝날 때까지(최대 5초) 쓰기를 미루고 `recoverFromCloud()`로 한 번 더 찾는다.
+
+## 2.3 세이브 추가 필드
 
 `pvp {rating, wins, losses, tier}`, `pending`(받지 않은 방어 리포트), `season {id, peakRating, peakTier, last}`, `daily {date, cleared}`, `checkin {date, streak}`(마지막 출석), `winStreak`. 방어 계산이 끝난 뒤에만 `rollSeason()`을 부른다(떠나 있던 시간은 시작한 시즌에 정산). 내용 버전은 `v: 2` 그대로이고 없으면 기본값을 채운다. `pending`이 있는 동안 `lastSeen`은 갱신하지 않는다.
 

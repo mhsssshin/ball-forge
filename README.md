@@ -61,6 +61,7 @@ npm run test:e2e   # 빌드 후: 390×844 / 844×390 / 907×510 / 1280×720 / 37
 node e2e/smoke.mjs 390x844 # 한 해상도만 (포트가 달라 여러 개를 동시에 실행 가능)
 node e2e/smoke.mjs 390x844 daily # main | daily 중 한 단계만
 node e2e/local.mjs # 빌드 후: 기본 빌드의 외부 네트워크 요청 0건 검사
+node e2e/cloud.mjs # 빌드 후: 가짜 CrazyGames SDK로 세이브 복구 검사
 node e2e/parts.mjs # 빌드 후: 60파츠 실행 오류 + v1 세이브 이전 검사
 node e2e/fallback.mjs # 빌드 후: Supabase 404/401/차단/무응답에서 PvP 동작
 node e2e/media.mjs <출력 폴더>  # 허브 썸네일 생성
