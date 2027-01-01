@@ -173,6 +173,10 @@ export interface SaveData {
   season: SeasonBest & { last: SeasonBest | null };
   /** the last day whose daily ghost was beaten */
   daily: { date: string; cleared: boolean };
+  /** the last collected check-in ('' before the first) and the days in a row up to it */
+  checkin: { date: string; streak: number };
+  /** champion and ranked matches won in a row */
+  winStreak: number;
 }
 
 export interface OfflineReport {

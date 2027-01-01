@@ -1,8 +1,9 @@
 /** battle HUD, forge (workshop) and the dialogs; reads app state and reports taps through `App` */
 import { AURA_IDS, BASES, BASE_IDS, CHAMPIONS, MAX_LEVEL, WALL_IDS, WEAPON_IDS, categoryOf, champion, partDef, type Category } from '../sim/data';
 import type { Ghost } from '../sim/ghost';
-import { BOX_COST, canOpenBox, isFirstFight, levelOf, playerLoadout, upgradeCost, type BoxResult, type OfflineReport, type PvpReward } from '../sim/meta';
+import { BOX_COST, canOpenBox, isFirstFight, levelOf, playerLoadout, upgradeCost, type BoxResult, type OfflineReport, type PvpReward, type WinStreak } from '../sim/meta';
 import { tierDef, tierIndex, type TierId } from '../sim/rank';
+import { nextReturnTeaser } from '../sim/retention';
 import { dailyCleared, dailyGhost, dateKey, seasonDaysLeft, seasonId, type DailyReward } from '../sim/season';
 import { cooldown01, maxHpOf } from '../sim/physics';
 import type { MatchState, PartId, SaveData, SimState, SlotId, Team } from '../sim/types';
@@ -13,7 +14,7 @@ import { drawPartIcon } from './icons';
 import { abilityCells, battleLayout, forgeLayout,gridCards, modalLayout, type Rect, type View } from './layout';
 import { drawMiniBall, drawRankGauge, drawReel, drawTierBadge, tierFrame } from './pvpArt';
 import { INK, circle, ink } from './shapes';
-import { CATEGORY_LABELS, SLOT_LABELS, TEXT } from './strings';
+import { CATEGORY_LABELS, SLOT_LABELS, TEXT, unlockText, winStreakText } from './strings';
 import { box, type Ui } from './ui';
 import { drawWallIcon } from './wallArt';
 import { drawWeapon } from './weaponArt';
@@ -21,7 +22,7 @@ import { drawWeapon } from './weaponArt';
 type C = CanvasRenderingContext2D;
 
 export type Modal =
-  | { kind: 'result'; won: boolean; coins: number; unlocked: number | null; doubled: boolean; pvp?: PvpReward; daily?: DailyReward }
+  | { kind: 'result'; won: boolean; coins: number; unlocked: number | null; doubled: boolean; streak?: WinStreak; pvp?: PvpReward; daily?: DailyReward }
   | { kind: 'box'; result: BoxResult }
   | { kind: 'offline'; report: OfflineReport }
   /** t: seconds spinning; lock: seconds since it stopped, -1 while spinning */
@@ -71,6 +72,9 @@ export interface App {
   /** the date of the daily match being played, null otherwise */
   dailyDate: string | null;
   openDaily(): void;
+  claimCheckin(): void;
+  /** what the check-in just paid, while the card still celebrates it */
+  claim: { coins: number; scrap: number; t: number } | null;
   /** true while the dash button would do something */
   dashReady: boolean;
   dash(): void;
@@ -207,9 +211,34 @@ export function drawDailyCard(c: C, ui: Ui, r: Rect, app: App, t: number): void 
   const done = dailyCleared(app.save, date);
   ui.button(c, 'daily-card', r, '', () => app.openDaily(), { fill: done ? '#3a6a66' : '#8d3760' });
   drawMiniBall(c, g.build, r.x + 30, r.y + r.h / 2 - 2, 13, t);
-  const x = r.x + 60, w = r.w - 68;
-  outlined(c, `${TEXT.daily} · ${g.nickname}`, x, r.y + 17, 14, '#fff', w, 'left');
-  outlined(c, `${tierDef(g.tier).name} · R ${g.rating} · ${done ? TEXT.dailyDone : TEXT.dailyPrize}`, x, r.y + 36, FONT.label, '#ffe9a8', w, 'left');
+  const x = r.x + 56, w = r.w - 64;
+  outlined(c, `${TEXT.daily} · ${g.nickname}`, x, r.y + 13, 14, '#fff', w, 'left');
+  outlined(c, `${tierDef(g.tier).name} · R ${g.rating} · ${done ? TEXT.dailyDone : TEXT.dailyPrize}`, x, r.y + 29, FONT.label, '#ffe9a8', w, 'left');
+}
+
+/** seconds the paid amount stays on the card after a claim */
+export const CLAIM_SECONDS = 1.6;
+
+/** the daily check-in: one tap collects it, afterwards the card tells what tomorrow brings */
+export function drawCheckinCard(c: C, ui: Ui, r: Rect, app: App, t: number): void {
+  const d = nextReturnTeaser(app.save, app.now);
+  const unlock = unlockText(d.unlock);
+  const x = r.x + r.w / 2, w = r.w - 16;
+  const lines = (...rows: [string, number, string][]): void => rows.forEach(([s, size, color], i) => outlined(c, s, x, r.y + 12 + i * 15.5, size, color, w));
+  if (!d.claimed) {
+    ui.button(c, 'checkin', r, '', () => app.claimCheckin(), { fill: Math.sin(t * 5) > 0 ? '#2f9a6e' : '#2a8a62' });
+    const title = d.today.milestone ? TEXT.checkinBonus(d.today.streak) : TEXT.checkinOpen(d.today.streak);
+    return lines([title, 14, '#fff'], [TEXT.prize(d.today.coins, d.today.scrap), 15, '#ffd23f'], [TEXT.next(unlock), FONT.label, '#d8ffe9']);
+  }
+  ui.region('checkin', r);
+  box(c, { x: r.x + 2, y: r.y + 2, w: r.w - 4, h: r.h - 6 }, '#2c2342ee');
+  if (app.claim) {
+    const pop = Math.max(0, app.claim.t / CLAIM_SECONDS - 0.8) * 5;
+    outlined(c, TEXT.prize(app.claim.coins, app.claim.scrap), x, r.y + 19, 20 + pop * 6, '#ffd23f', w);
+    outlined(c, TEXT.wallet(app.save.coins, app.save.scrap), x, r.y + 41, FONT.body, '#ffe9a8', w);
+    return;
+  }
+  lines([TEXT.checkinDone(d.today.streak), FONT.label, '#b9ffd8'], [TEXT.tomorrow(d.tomorrow.coins, d.tomorrow.scrap, d.tomorrow.streak), FONT.body, '#ffe9a8'], [TEXT.missed(unlock), FONT.label, '#d9cff2']);
 }
 
 /** the player's tier and the way to the next one, shown over the attract fight */
@@ -220,11 +249,13 @@ export function drawTierCard(c: C, ui: Ui, r: Rect, app: App): void {
   tierFrame(c, r, rank.tier, 3, 4);
   drawTierBadge(c, rank.tier, r.x + 26, r.y + r.h / 2, 16);
   const x = r.x + 50, w = r.w - 60;
-  outlined(c, `${tierDef(rank.tier).name} · ${app.nickname} · R ${rank.rating}`, x, r.y + 17, 13, tierDef(rank.tier).color, w, 'left');
-  drawRankGauge(c, { x, y: r.y + 28, w, h: 18 }, rank);
+  outlined(c, `${tierDef(rank.tier).name} · ${app.nickname} · R ${rank.rating}`, x, r.y + 14, 13, tierDef(rank.tier).color, w, 'left');
+  drawRankGauge(c, { x, y: r.y + 22, w, h: 18 }, rank);
   const s = app.save.season;
-  outlined(c, TEXT.season(seasonId(app.now), seasonDaysLeft(app.now)), x, r.y + 57, FONT.label, '#fff', w, 'left');
-  outlined(c, TEXT.seasonBest(tierDef(s.peakTier).name, s.peakRating), x, r.y + 72, FONT.label, '#b9aed8', w, 'left');
+  const streak = app.save.winStreak;
+  outlined(c, TEXT.season(seasonId(app.now), seasonDaysLeft(app.now)), x, r.y + 48, FONT.label, '#fff', w, 'left');
+  if (streak > 1) outlined(c, TEXT.winStreak(streak), x + w, r.y + 48, FONT.label, '#ffd23f', w * 0.38, 'right');
+  outlined(c, TEXT.seasonBest(tierDef(s.peakTier).name, s.peakRating), x, r.y + 61, FONT.label, '#b9aed8', w, 'left');
 }
 
 const NOTICE_LINE = 15;
@@ -353,7 +384,9 @@ export function drawForge(c: C, v: View, ui: Ui, app: App, t: number): void {
 export function drawModal(c: C, v: View, ui: Ui, app: App, t: number): void {
   const m = app.modal;
   if (!m) return;
-  const L = modalLayout(v, m.kind === 'offline' ? 372 : m.kind === 'result' && m.pvp ? 340 : m.kind === 'roulette' || m.kind === 'profile' ? 376 : 300);
+  const streakLine = m.kind === 'result' && m.streak ? winStreakText(m.streak) : '';
+  // the win streak gets a line of its own, only when there is one
+  const L = modalLayout(v, (m.kind === 'offline' ? 372 : m.kind === 'result' && m.pvp ? 340 : m.kind === 'roulette' || m.kind === 'profile' ? 376 : 300) + (streakLine ? 20 : 0));
   const s = app.save;
   c.fillStyle = '#0b0712bb';
   c.fillRect(0, 0, v.W, v.H);
@@ -400,6 +433,7 @@ export function drawModal(c: C, v: View, ui: Ui, app: App, t: number): void {
     drawTierBadge(c, p.tierAfter, L.panel.x + 34, y + 179, 11);
     outlined(c, moved > 0 ? TEXT.promoted(tierDef(p.tierAfter).name) : moved < 0 ? TEXT.demoted(tierDef(p.tierAfter).name) : tierDef(p.tierAfter).name, cx, y + 179, 14, tierDef(p.tierAfter).color, w - 60);
     drawRankGauge(c, { x: L.panel.x + 20, y: y + 192, w: L.panel.w - 40, h: 18 }, s.pvp);
+    if (streakLine) outlined(c, streakLine, cx, y + 223, FONT.body, '#ffd23f', w);
     ui.button(c, 'pvp-again', main, TEXT.pvpAgain, () => app.openPvp(), { size: 21, fill: '#8a3fc4' }, 1);
     ui.button(c, 'result-forge', left, TEXT.forge, () => app.openForge(), { size: 16 }, 1);
     if (app.ads && !m.doubled) ui.button(c, 'ad-double', right, TEXT.adDouble, () => app.doubleCoins(), { size: 14, fill: '#3f6a9a' }, 1);
@@ -422,6 +456,7 @@ export function drawModal(c: C, v: View, ui: Ui, app: App, t: number): void {
     drawBall(c, cx, y + 102, 30, { base: l.base, hurt: m.won ? 0 : 0.9 });
     outlined(c, `${TEXT.coins(m.coins, m.doubled)}  ·  ${TEXT.owned(s.coins)}`, cx, y + 148, 15, '#ffe9a8', w);
     outlined(c, m.unlocked ? TEXT.nextChallenger(m.unlocked) : m.won ? TEXT.championDown : TEXT.tryAnother, cx, y + 170, FONT.body, '#fff', w);
+    if (streakLine) outlined(c, streakLine, cx, y + 187, FONT.body, '#ffd23f', w);
     const free = m.won && !s.firstBox;
     if (free) ui.button(c, 'result-box', main, TEXT.openFreeCrate, () => app.openBox(), { size: 19, fill: '#b8476f' }, 1);
     else ui.button(c, 'retry', main, m.unlocked ? TEXT.nextFight : TEXT.retry, () => app.restart(), { size: 21, fill: '#d0662c' }, 1);

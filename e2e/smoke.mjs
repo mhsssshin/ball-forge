@@ -11,10 +11,13 @@ import { preview } from 'vite';
 
 const sizes = [[390, 844, true], [844, 390, true], [907, 510, false], [1280, 720, false], [370, 208, false]];
 // `node e2e/smoke.mjs 390x844` checks one size, on a port of its own so that sizes can run side by side
+// a second argument, `main` or `daily`, runs only that pass
 const only = process.argv[2];
+const pass = process.argv[3];
+if (pass && pass !== 'main' && pass !== 'daily') throw new Error(`unknown pass ${pass}`);
 const picked = sizes.filter(([w, h]) => !only || only === `${w}x${h}`);
 if (!picked.length) throw new Error(`unknown size ${only}`);
-const PORT = only ? 4330 + sizes.indexOf(picked[0]) : 4317;
+const PORT = only ? 4330 + sizes.indexOf(picked[0]) + (pass === 'daily' ? 10 : 0) : 4317;
 const server = await preview({ preview: { port: PORT, strictPort: true }, logLevel: 'error' });
 const browser = await chromium.launch();
 mkdirSync('e2e/out', { recursive: true });
@@ -65,7 +68,7 @@ async function checkText(page, tag) {
   return smallest;
 }
 
-for (const [w, h, touch] of picked) {
+for (const [w, h, touch] of pass === 'daily' ? [] : picked) {
   const tag = `${w}x${h}`;
   const context = await browser.newContext({ viewport: { width: w, height: h }, hasTouch: touch });
   const uploads = [];
@@ -151,7 +154,17 @@ for (const [w, h, touch] of picked) {
   };
 
   await check('1-intro');
-  await expectWidgets('1-intro', ['fight', 'notice']);
+  await expectWidgets('1-intro', ['tier', 'checkin', 'fight', 'notice']);
+  // the check-in: one tap pays day 1, a second tap on the same card pays nothing
+  await tap('checkin');
+  const card = await page.evaluate(() => window.__bf.widgets.find((x) => x.id === 'checkin'));
+  const [cardX, cardY] = await point(card.x + card.w / 2, card.y + card.h / 2);
+  await check('1a-claiming');
+  if (touch) await page.touchscreen.tap(cardX, cardY); else await page.mouse.click(cardX, cardY);
+  await page.waitForTimeout(1700);
+  await check('1b-claimed');
+  const paid = await page.evaluate(() => ({ coins: window.__bf.save.coins, checkin: window.__bf.save.checkin, claimed: window.__bf.checkin.claimed, screen: window.__bf.screen }));
+  if (paid.coins !== 25 || paid.checkin.streak !== 1 || !paid.claimed || paid.screen !== 'intro') failures.push(`${tag} check-in wrong ${JSON.stringify(paid)}`);
   if (!(await page.evaluate(() => window.__bf.widgets.some((x) => x.id === 'daily-card')))) failures.push(`${tag} no daily card on the intro`);
   if ((await dashState()).on) failures.push(`${tag} dash usable on the intro`);
   const t0 = Date.now();
@@ -379,8 +392,8 @@ for (const [w, h, touch] of picked) {
 
 // the daily challenge over two days on a fixed clock, with a build strong enough to win it
 const day1 = Date.parse('2026-12-31T12:00:00+09:00');
-const strong = { v: 2, base: 'iron', weapon1: 'scythe', weapon2: 'plasma', aura: 'resonance', wall: 'shards', owned: ['scythe', 'plasma', 'resonance', 'shards'], levels: { iron: 5, scythe: 5, plasma: 5, resonance: 5, shards: 5 }, onboarded: true, firstBox: true, wins: 5, unlocked: 5, stage: 5, seed: 7 };
-for (const [w, h, touch] of picked) {
+const strong = { v: 2, base: 'iron', weapon1: 'scythe', weapon2: 'plasma', aura: 'resonance', wall: 'shards', owned: ['scythe', 'plasma', 'resonance', 'shards'], levels: { iron: 5, scythe: 5, plasma: 5, resonance: 5, shards: 5 }, onboarded: true, firstBox: true, wins: 5, unlocked: 5, stage: 5, seed: 7, quick: true, checkin: { date: '2026-12-30', streak: 2 }, winStreak: 2 };
+for (const [w, h, touch] of pass === 'main' ? [] : picked) {
   const tag = `daily ${w}x${h}`;
   const context = await browser.newContext({ viewport: { width: w, height: h }, hasTouch: touch });
   await context.route('https://*.supabase.co/**', (route) => route.fulfill({ status: 200, headers: { 'access-control-allow-origin': '*', 'access-control-allow-headers': '*' }, contentType: 'application/json', body: route.request().method() === 'GET' ? '[]' : '' }));
@@ -401,8 +414,19 @@ for (const [w, h, touch] of picked) {
   };
   const state = () => page.evaluate(() => ({ ...window.__bf.daily, coins: window.__bf.save.coins, scrap: window.__bf.save.scrap }));
   const finish = () => page.waitForFunction(() => window.__bf.modal === 'result', null, { timeout: 60000 });
-  const before = await state();
+  // day 3 in a row pays the milestone, and the card then announces day 4
+  const claim = async (streak, coins, scrap) => {
+    const a = await state();
+    await tap('checkin');
+    const b = await state();
+    const t = await page.evaluate(() => window.__bf.checkin);
+    if (b.coins - a.coins !== coins || b.scrap - a.scrap !== scrap || t.today.streak !== streak || !t.claimed) failures.push(`${tag}: check-in day ${streak} wrong ${JSON.stringify([a, b, t])}`);
+  };
   await page.screenshot({ path: `e2e/out/${w}x${h}-11-daily-intro.png` });
+  await claim(3, 40, 5);
+  await page.waitForTimeout(1800);
+  await page.screenshot({ path: `e2e/out/${w}x${h}-11b-day3-claimed.png` });
+  const before = await state();
   await tap('daily-card');
   await finish();
   await page.waitForTimeout(150);
@@ -413,10 +437,30 @@ for (const [w, h, touch] of picked) {
   await finish();
   const again = await state();
   if (again.coins !== won.coins || again.scrap !== won.scrap) failures.push(`${tag}: paid twice ${JSON.stringify([won, again])}`);
+  // a champion fight after two wins in a row: the third pays 20 on top, a loss ends the streak
+  const streakBefore = await page.evaluate(() => window.__bf.save.winStreak);
+  if (streakBefore !== 2) failures.push(`${tag}: the daily ghost changed the win streak to ${streakBefore}`);
+  await tap('retry');
+  await page.waitForFunction(() => !window.__bf.modal);
+  await finish();
+  await page.waitForTimeout(150);
+  await page.screenshot({ path: `e2e/out/${w}x${h}-12b-win-streak.png` });
+  const champ = await page.evaluate(() => ({ won: window.__bf.match.winner === 0, streak: window.__bf.save.winStreak, coins: window.__bf.save.coins }));
+  const gain = champ.coins - again.coins;
+  if (champ.streak !== (champ.won ? 3 : 0) || gain !== (champ.won ? 135 + 20 : 15)) failures.push(`${tag}: win streak wrong ${JSON.stringify({ ...champ, gain })}`);
   await checkText(page, tag);
   await page.clock.setFixedTime(day1 + 86400_000);
+  // a tab left open overnight: coming back leads to the home screen, where day 4 is waiting
+  await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+  await page.waitForFunction(() => window.__bf.screen === 'intro', null, { timeout: 3000 }).catch(() => failures.push(`${tag}: not home on the new day`));
+  // the night away also brings a defence report, which is collected first
+  await page.waitForFunction(() => window.__bf.modal === 'offline', null, { timeout: 30000 });
+  await tap('claim');
+  await page.waitForFunction(() => !window.__bf.modal);
   await page.reload();
   await page.waitForFunction(() => window.__bf && window.__bf.widgets.length > 0);
+  await claim(4, 45, 5);
+  await page.waitForTimeout(1800);
   // the page being left saves with the new time, so there is no time away here (the report path is above)
   await page.waitForFunction(() => window.__bf.save.season.id === '2027-01', null, { timeout: 8000 }).catch(() => {});
   const season = await page.evaluate(() => window.__bf.save.season);

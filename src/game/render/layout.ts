@@ -7,7 +7,7 @@ export function computeView(vw: number, vh: number): View {
   let W: number, H: number;
   const landscape = aspect >= 1.4;
   if (landscape) { H = 390; W = Math.min(880, Math.round(390 * aspect)); }
-  else if (aspect <= 0.62) { W = 390; H = Math.min(900, Math.round(390 / aspect)); }
+  else if (aspect <= 390 / 660) { W = 390; H = Math.min(900, Math.round(390 / aspect)); }
   else { W = 390; H = 660; }
   const scale = Math.min(vw / W, vh / H);
   return { W, H, scale, ox: (vw - W * scale) / 2, oy: (vh - H * scale) / 2, landscape };
@@ -17,10 +17,18 @@ const r = (x: number, y: number, w: number, h: number): Rect => ({ x, y, w, h })
 
 export interface BattleLayout { arena: Rect; player: Rect; enemy: Rect; forge: Rect; pvp: Rect; sound: Rect; mode: Rect; prev: Rect; stage: Rect; next: Rect; dash: Rect; daily: Rect }
 
-/** over the attract fight: the ranked tier, under it the daily ghost, and the upload notice below FIGHT! */
-export function introCards(a: Rect): { tier: Rect; daily: Rect; notice: Rect } {
-  const tier = r(a.x + a.w * 0.06, a.y + a.h * 0.19, a.w * 0.88, 82);
-  return { tier, daily: r(tier.x, tier.y + tier.h + 6, tier.w, 58), notice: r(a.x + 10, a.y + a.h - 60, a.w - 20, 52) };
+/**
+ * Over the attract fight, top to bottom: title, ranked tier, daily ghost, check-in, FIGHT!, upload notice.
+ * Stacked from the bottom up; the title gets what is left (44 in the smallest arena, 362). FIGHT! breathes by 4%.
+ */
+export function introCards(a: Rect): { title: Rect; tier: Rect; daily: Rect; checkin: Rect; fight: Rect; notice: Rect } {
+  const x = a.x + a.w * 0.04, w = a.w * 0.92;
+  const notice = r(a.x + 10, a.y + a.h - 60, a.w - 20, 52);
+  const fight = r(a.x + a.w * 0.19, notice.y - 67, a.w * 0.62, 64);
+  const checkin = r(x, fight.y - 62, w, 58);
+  const daily = r(x, checkin.y - 50, w, 46);
+  const tier = r(x, daily.y - 78, w, 74);
+  return { title: r(x, a.y, w, tier.y - a.y), tier, daily, checkin, fight, notice };
 }
 
 export function battleLayout(v: View): BattleLayout {

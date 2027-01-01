@@ -29,6 +29,7 @@ export function defaultSave(now = 0): SaveData {
     onboarded: false, firstBox: false, boxesOpened: 0, seed: (now % 4294967291) >>> 0 || 1,
     muted: false, quick: false, lastSeen: now, pvp: defaultRank(), pending: null,
     season: { id: '', peakRating: START_RATING, peakTier: 'bronze', last: null }, daily: { date: '', cleared: false },
+    checkin: { date: '', streak: 0 }, winStreak: 0,
   };
 }
 
@@ -74,6 +75,8 @@ export function sanitizeSave(raw: unknown, now = 0): SaveData {
     pending: sanitizeReport(r.pending),
     season: sanitizeSeason(r.season, sanitizeRank(r.pvp)),
     daily: sanitizeDaily(r.daily),
+    checkin: sanitizeCheckin(r.checkin),
+    winStreak: count(r.winStreak),
   };
 }
 
@@ -105,6 +108,18 @@ function sanitizeDaily(raw: unknown): SaveData['daily'] {
   const r = asObject(raw);
   if (typeof r.date !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(r.date)) return { date: '', cleared: false };
   return { date: r.date, cleared: r.cleared === true };
+}
+
+/** a date that does not exist could compare as later than every real day and lock the reward for good */
+function isDate(v: unknown): v is string {
+  if (typeof v !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(v)) return false;
+  const t = Date.parse(`${v}T00:00:00Z`);
+  return Number.isFinite(t) && new Date(t).toISOString().slice(0, 10) === v;
+}
+
+function sanitizeCheckin(raw: unknown): SaveData['checkin'] {
+  const r = asObject(raw);
+  return isDate(r.date) ? { date: r.date, streak: Math.max(1, count(r.streak, 1)) } : { date: '', streak: 0 };
 }
 
 function sanitizeReport(raw: unknown): OfflineReport | null {
@@ -213,15 +228,31 @@ export function upgrade(s: SaveData, id: PartId, pay: 'scrap' | 'coins'): boolea
   return true;
 }
 
-export interface Reward { coins: number; unlockedStage: number | null }
+/** extra coins on reaching this many champion or ranked wins in a row */
+export const WIN_STREAK_BONUS: Readonly<Record<number, number>> = { 3: 20, 5: 40 };
+export const winStreakBonus = (wins: number): number => WIN_STREAK_BONUS[wins] ?? 0;
+
+/** `count`: wins in a row after this match; `bonus`: coins already paid for it, on top of the match coins */
+export interface WinStreak { count: number; bonus: number }
+
+/** the daily ghost does not come through here: it neither extends nor breaks the streak */
+function trackWinStreak(s: SaveData, won: boolean): WinStreak {
+  s.winStreak = won ? s.winStreak + 1 : 0;
+  const bonus = winStreakBonus(s.winStreak);
+  s.coins += bonus;
+  return { count: s.winStreak, bonus };
+}
+
+export interface Reward { coins: number; unlockedStage: number | null; streak: WinStreak }
 
 export function applyMatchResult(s: SaveData, stage: number, won: boolean, sparks = 0): Reward {
   const base = won ? 60 + stage * 15 : 15;
   const coins = Math.round(base * (s.aura === 'gold' ? 1.5 : 1)) + Math.min(SPARK_CAP, Math.max(0, Math.floor(sparks)));
   s.coins += coins;
+  const streak = trackWinStreak(s, won);
   if (!won) {
     s.losses++;
-    return { coins, unlockedStage: null };
+    return { coins, unlockedStage: null, streak };
   }
   s.wins++;
   let unlockedStage: number | null = null;
@@ -229,10 +260,10 @@ export function applyMatchResult(s: SaveData, stage: number, won: boolean, spark
     unlockedStage = ++s.unlocked;
     s.stage = unlockedStage;
   }
-  return { coins, unlockedStage };
+  return { coins, unlockedStage, streak };
 }
 
-export interface PvpReward { coins: number; delta: number; tierBefore: TierId; tierAfter: TierId }
+export interface PvpReward { coins: number; delta: number; tierBefore: TierId; tierAfter: TierId; streak: WinStreak }
 
 /** a played ghost match: ranking and coins, the champion ladder is untouched */
 export function applyPvpResult(s: SaveData, foe: Ghost, won: boolean, sparks = 0): PvpReward {
@@ -242,7 +273,7 @@ export function applyPvpResult(s: SaveData, foe: Ghost, won: boolean, sparks = 0
   const coins = Math.round(base * (s.aura === 'gold' ? 1.5 : 1)) + Math.min(SPARK_CAP, Math.max(0, Math.floor(sparks)));
   s.coins += coins;
   trackPeak(s);
-  return { coins, delta: s.pvp.rating - before.rating, tierBefore: before.tier, tierAfter: s.pvp.tier };
+  return { coins, delta: s.pvp.rating - before.rating, tierBefore: before.tier, tierAfter: s.pvp.tier, streak: trackWinStreak(s, won) };
 }
 
 /**

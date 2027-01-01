@@ -158,8 +158,8 @@ describe('places of the new widgets', () => {
     }
     const cards = introCards(L.arena);
     expect(overlaps(cards.tier, cards.daily)).toBe(false);
-    // FIGHT! starts at 62% of the arena and breathes by 4%
-    expect(cards.daily.y + cards.daily.h).toBeLessThanOrEqual(L.arena.y + L.arena.h * 0.62 - 2);
+    // the check-in card and FIGHT! follow; retention.test.ts checks the whole stack
+    expect(cards.daily.y + cards.daily.h).toBeLessThanOrEqual(cards.checkin.y);
   });
   it('the dash button is at least 44 px on a 390x844 phone', () => {
     const v = computeView(390, 844);

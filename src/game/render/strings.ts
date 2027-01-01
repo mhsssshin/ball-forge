@@ -4,7 +4,9 @@
  * nickname form and the recovery panel live in index.html.
  */
 import type { Category } from '../sim/data';
-import { tierGap, type RankState } from '../sim/rank';
+import { winStreakBonus, type WinStreak } from '../sim/meta';
+import { tierDef, tierGap, type RankState } from '../sim/rank';
+import type { NextUnlock } from '../sim/retention';
 import { DAILY_COINS, DAILY_SCRAP } from '../sim/season';
 import type { SlotId } from '../sim/types';
 
@@ -68,6 +70,22 @@ export const TEXT = {
   dailyAlready: "Today's reward already claimed",
   dailyLocked: 'Win to unlock the reward',
   dailyAgain: 'PLAY AGAIN',
+
+  // check-in, what comes next and win streak
+  checkinOpen: (streak: number): string => `DAY ${streak} STREAK · TAP TO CLAIM`,
+  checkinBonus: (streak: number): string => `DAY ${streak} BONUS · TAP TO CLAIM`,
+  checkinDone: (streak: number): string => `Claimed — back tomorrow · Day ${streak} streak`,
+  prize: (coins: number, scrap: number): string => `+${coins} coins${scrap ? ` · +${scrap} scrap` : ''}`,
+  tomorrow: (coins: number, scrap: number, streak: number): string => `Tomorrow: +${coins} coins${scrap ? ` (+${scrap} scrap)` : ''} · Day ${streak} streak`,
+  missed: (unlock: string): string => `Skip a day: back to Day 1 · ${unlock}`,
+  next: (unlock: string): string => `Next: ${unlock}`,
+  unlockFreeCrate: 'Free crate in 1 win',
+  unlockCrate: (coins: number): string => `Crate in ${coins} coin${coins === 1 ? '' : 's'}`,
+  unlockReady: 'Crate ready',
+  unlockIn: (what: string, wins: number): string => `${what} in ${wins} win${wins === 1 ? '' : 's'}`,
+  winStreak: (n: number): string => `Win streak ×${n}`,
+  winStreakPaid: (n: number, coins: number): string => `Win streak ×${n} · +${coins} bonus coins!`,
+  winStreakNext: (n: number, coins: number): string => `Win streak ×${n} · next win +${coins} coins`,
 
   // forge
   forgeTitle: 'FORGE',
@@ -151,6 +169,24 @@ export const TEXT = {
   toTier: (tier: string, need: string): string => `${tier}: ${need}`,
   tierReady: (tier: string): string => `${tier} promotion ready`,
 };
+
+export function unlockText(u: NextUnlock): string {
+  switch (u.kind) {
+    case 'freeBox': return TEXT.unlockFreeCrate;
+    case 'box': return TEXT.unlockCrate(u.coins);
+    case 'boxReady': return TEXT.unlockReady;
+    case 'stage': return TEXT.unlockIn(`Stage ${u.stage}`, u.wins);
+    case 'tier': return TEXT.unlockIn(tierDef(u.tier).name, u.wins);
+  }
+}
+
+/** the line under a result; empty for a single win or a loss */
+export function winStreakText(w: WinStreak): string {
+  if (w.bonus) return TEXT.winStreakPaid(w.count, w.bonus);
+  if (w.count < 2) return '';
+  const next = winStreakBonus(w.count + 1);
+  return next ? TEXT.winStreakNext(w.count, next) : TEXT.winStreak(w.count);
+}
 
 /** what is still missing for the next tier */
 export function gapText(rank: RankState): string {

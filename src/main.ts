@@ -7,7 +7,7 @@ import { drawScene } from './game/render/scene';
 import { circle, ink, poly } from './game/render/shapes';
 import { tierFrame } from './game/render/pvpArt';
 import { TEXT } from './game/render/strings';
-import { AUTO_FIGHT_SECONDS, SPIN_SECONDS, drawBattleHud, drawDailyCard, drawForge, drawGhostNotice, drawModal, drawTierCard, idsFor, reelPos, type App, type Modal } from './game/render/screens';
+import { AUTO_FIGHT_SECONDS, CLAIM_SECONDS, SPIN_SECONDS, drawBattleHud, drawCheckinCard, drawDailyCard, drawForge, drawGhostNotice, drawModal, drawTierCard, idsFor, reelPos, type App, type Modal } from './game/render/screens';
 import { Ui } from './game/render/ui';
 import { categoryOf, partDef } from './game/sim/data';
 import { ghostLoadout, pickGhost, type Ghost } from './game/sim/ghost';
@@ -15,6 +15,7 @@ import { AIM_TICKS, createMatch, intervene, launch, stepMatch } from './game/sim
 import { applyDailyResult, dailyCleared, dailyGhost, dateKey, rollSeason } from './game/sim/season';
 import { applyMatchResult, applyPvpResult, campaignMatch, claimOffline, equip, openBox,playerLoadout, slotFor, unequip, upgrade } from './game/sim/meta';
 import { ARENA, cooldown01, hashSim } from './game/sim/physics';
+import { canCheckin, claimCheckin, nextReturnTeaser } from './game/sim/retention';
 import { makeRng } from './game/sim/rng';
 import type { MatchState, PartId, SimEvent, SlotId } from './game/sim/types';
 import { platform } from './platform/crazygames';
@@ -147,6 +148,15 @@ const app: App = {
     persist();
     platform.gameplayStart();
     play('launch');
+  },
+  claim: null,
+  claimCheckin() {
+    const r = claimCheckin(save, Date.now());
+    if (!r) return;
+    persist();
+    app.claim = { coins: r.coins, scrap: r.scrap, t: CLAIM_SECONDS };
+    play('box');
+    if (r.milestone) platform.happytime();
   },
   openPvp() {
     if (app.modal?.kind === 'offline') return;
@@ -337,6 +347,27 @@ async function offlineCheck(): Promise<void> {
   showReport();
 }
 
+/** the day the home screen was last shown */
+let homeDate = dateKey(Date.now());
+
+/**
+ * A tab kept open overnight never reloads, so coming back to it on a new day leads to the home screen and its
+ * check-in. A running match, an open dialog with something to decide, and the nickname form are left alone.
+ */
+function homeOnNewDay(): void {
+  const today = dateKey(Date.now());
+  if (today <= homeDate || app.intro || paused || claiming || !nickBox.hidden || !canCheckin(save, Date.now())) return;
+  if (screen === 'battle' && app.match.phase !== 'matchEnd' && (app.match.phase !== 'aim' || app.foe)) return;
+  if (app.modal && app.modal.kind !== 'result' && app.modal.kind !== 'box') return;
+  homeDate = today;
+  screen = 'battle';
+  app.intro = true;
+  app.modal = app.foe = app.dailyDate = null;
+  aiming.on = false;
+  reset(demoMatch());
+  platform.gameplayStop();
+}
+
 /** turns the slot machine: a tick per card, the lock, then the automatic start */
 function spin(dt: number): void {
   const m = app.modal;
@@ -372,10 +403,10 @@ function onEvents(events: SimEvent[], demo: boolean): void {
         resultModal = { kind: 'result', won, coins: d.coins, unlocked: null, doubled: false, daily: d };
       } else if (app.foe) {
         const p = applyPvpResult(save, app.foe, won, m.sparks);
-        resultModal = { kind: 'result', won, coins: p.coins, unlocked: null, doubled: false, pvp: p };
+        resultModal = { kind: 'result', won, coins: p.coins, unlocked: null, doubled: false, streak: p.streak, pvp: p };
       } else {
         const r = applyMatchResult(save, save.stage, won, m.sparks);
-        resultModal = { kind: 'result', won, coins: r.coins, unlocked: r.unlockedStage, doubled: false };
+        resultModal = { kind: 'result', won, coins: r.coins, unlocked: r.unlockedStage, doubled: false, streak: r.streak };
       }
       persist();
       endTimer = 0.6;
@@ -444,10 +475,11 @@ function render(): void {
       const cards = introCards(a);
       drawTierCard(c, ui, cards.tier, app);
       drawDailyCard(c, ui, cards.daily, app, clock);
-      outlined(c, TEXT.title, a.x + a.w / 2, a.y + a.h * 0.12, a.w * 0.12, '#ffd23f', a.w - 16);
+      drawCheckinCard(c, ui, cards.checkin, app, clock);
+      outlined(c, TEXT.title, a.x + a.w / 2, cards.title.y + cards.title.h / 2 + 2, 36, '#ffd23f', a.w - 16);
       const pulse = 1 + Math.sin(clock * 6) * 0.04;
-      const w = a.w * 0.62 * pulse, h = 74 * pulse;
-      ui.button(c, 'fight', { x: a.x + (a.w - w) / 2, y: a.y + a.h * 0.62, w, h }, TEXT.fight, () => app.fight(), { size: 34, fill: '#e2452f' });
+      const f = cards.fight, w = f.w * pulse, h = f.h * pulse;
+      ui.button(c, 'fight', { x: f.x + (f.w - w) / 2, y: f.y + (f.h - h) / 2, w, h }, TEXT.fight, () => app.fight(), { size: 34, fill: '#e2452f' });
       // the first upload follows the first fight, so it is announced before it
       drawGhostNotice(c, ui, cards.notice);
     } else if (app.match.phase === 'aim' && !app.modal) drawAim(c);
@@ -470,6 +502,7 @@ function frame(now: number): void {
   if (acc > DT) acc = 0;
   if (fx.hitstop <= 0) fx.update(dt);
   banner.t = Math.max(0, banner.t - dt);
+  if (app.claim && (app.claim.t -= dt) <= 0) app.claim = null;
   spin(dt);
   showReport();
   if (endTimer >= 0 && screen === 'battle') {
@@ -567,8 +600,9 @@ window.addEventListener('keydown', (e) => {
 
 window.addEventListener('resize', resize);
 document.addEventListener('visibilitychange', () => {
-  if (document.hidden) persist();
-  else if (!app.modal) void offlineCheck();
+  if (document.hidden) return persist();
+  homeOnNewDay();
+  if (!app.modal) void offlineCheck();
 });
 window.addEventListener('pagehide', persist);
 
@@ -639,6 +673,7 @@ async function boot(): Promise<void> {
       const date = dateKey(Date.now());
       return { date, nickname: dailyGhost(date).nickname, cleared: dailyCleared(save, date), playing: app.dailyDate };
     },
+    get checkin() { return nextReturnTeaser(save, Date.now()); },
     /** the player's ability bar: real cooldown 0..1, pop 0..1, the cell on screen and the last part that went off */
     get abilities() {
       const s = app.match.sim;
