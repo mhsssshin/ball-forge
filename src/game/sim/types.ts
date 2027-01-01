@@ -137,6 +137,10 @@ export interface MatchState {
   sparks: number;
   /** the player's one intervention of this round is spent */
   dashUsed: boolean;
+  /** the seed the running round was built from */
+  roundSeed: number;
+  /** aim countdown of this match when it differs from the usual */
+  aimTicks?: number;
 }
 
 /** best rating and tier reached in one monthly season */
@@ -179,6 +183,8 @@ export interface SaveData {
   winStreak: number;
   /** play time of one KST day and the milestones (minutes) already paid */
   session: { date: string; playSec: number; claimed: number[] };
+  /** the day the last second chance was used (the once-per-session limit itself lives in memory) */
+  rescue: { date: string };
 }
 
 export interface OfflineReport {

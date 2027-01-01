@@ -149,6 +149,8 @@ export const TEXT = {
   championDown: 'Champion defeated!',
   tryAnother: 'Swap parts or upgrade and retry!',
   openFreeCrate: 'OPEN FREE CRATE',
+  rescue: 'SECOND CHANCE',
+  rescueSub: 'Replay the round · full HP',
   nextFight: 'NEXT CHALLENGER',
   retry: 'RETRY',
   fightAgain: 'FIGHT NOW',

@@ -30,7 +30,7 @@ export function defaultSave(now = 0): SaveData {
     muted: false, quick: false, lastSeen: now, pvp: defaultRank(), pending: null,
     season: { id: '', peakRating: START_RATING, peakTier: 'bronze', last: null }, daily: { date: '', cleared: false },
     checkin: { date: '', streak: 0 }, winStreak: 0,
-    session: { date: '', playSec: 0, claimed: [] },
+    session: { date: '', playSec: 0, claimed: [] }, rescue: { date: '' },
   };
 }
 
@@ -79,6 +79,7 @@ export function sanitizeSave(raw: unknown, now = 0): SaveData {
     checkin: sanitizeCheckin(r.checkin),
     winStreak: count(r.winStreak),
     session: sanitizeSession(r.session),
+    rescue: { date: isDate(asObject(r.rescue).date) ? (asObject(r.rescue).date as string) : '' },
   };
 }
 

@@ -16,6 +16,7 @@ import { applyDailyResult, dailyCleared, dailyGhost, dateKey, rollSeason } from 
 import { applyMatchResult, applyPvpResult, campaignMatch, claimOffline, equip, openBox,playerLoadout, slotFor, unequip, upgrade } from './game/sim/meta';
 import { ARENA, cooldown01, hashSim } from './game/sim/physics';
 import { canCheckin, claimCheckin, claimMilestone, nextReturnTeaser, rollSession, type MilestoneReward } from './game/sim/retention';
+import { canRescue, rescueMatch, revertDefeat, type Defeat } from './game/sim/rescue';
 import { makeRng } from './game/sim/rng';
 import type { MatchState, PartId, SimEvent, SlotId } from './game/sim/types';
 import { platform } from './platform/crazygames';
@@ -53,6 +54,10 @@ let endTimer = -1;
 let settled = false;
 let resultModal: Modal | null = null;
 let banner = { text: '', t: 0 };
+/** one second chance per page session; `pendingDefeat` is the loss the running replay may take back */
+let rescueUsed = false;
+let lastDefeat: Defeat | null = null;
+let pendingDefeat: Defeat | null = null;
 let clock = 0;
 const firstSeed = (): number => (save.seed + save.wins * 31 + save.losses * 17) >>> 0;
 let matchSeed = firstSeed();
@@ -105,6 +110,7 @@ function reset(m: MatchState): void {
   settled = false;
   resultModal = null;
   banner = { text: '', t: 0 };
+  lastDefeat = pendingDefeat = null;
 }
 
 const app: App = {
@@ -308,6 +314,21 @@ const app: App = {
     claiming = true;
     void platform.rewarded(() => { paused = true; setMuted(true); }).then((ok) => { paused = false; setMuted(save.muted); give(ok); });
   },
+  secondChance() {
+    const m = app.modal;
+    if (m?.kind !== 'result' || !m.rescue || !lastDefeat || !rescueMatch(app.match)) return;
+    rescueUsed = true;
+    save.rescue = { date: dateKey(Date.now()) };
+    pendingDefeat = lastDefeat;
+    app.modal = resultModal = null;
+    settled = false;
+    endTimer = -1;
+    aim = null;
+    fx.reset();
+    persist();
+    platform.gameplayStart();
+    play('launch');
+  },
   doubleCoins() {
     const m = app.modal;
     if (m?.kind !== 'result' || m.doubled) return;
@@ -428,8 +449,13 @@ function onEvents(events: SimEvent[], demo: boolean): void {
         const p = applyPvpResult(save, app.foe, won, m.sparks);
         resultModal = { kind: 'result', won, coins: p.coins, unlocked: null, doubled: false, streak: p.streak, pvp: p };
       } else {
+        if (pendingDefeat) revertDefeat(save, pendingDefeat);
+        pendingDefeat = null;
+        const streakBefore = save.winStreak;
         const r = applyMatchResult(save, save.stage, won, m.sparks);
-        resultModal = { kind: 'result', won, coins: r.coins, unlocked: r.unlockedStage, doubled: false, streak: r.streak };
+        const rescue = canRescue({ used: rescueUsed, won, pvpOrDaily: false });
+        lastDefeat = rescue ? { coins: r.coins, winStreak: streakBefore } : null;
+        resultModal = { kind: 'result', won, coins: r.coins, unlocked: r.unlockedStage, doubled: false, streak: r.streak, rescue };
       }
       persist();
       endTimer = 0.6;
@@ -444,7 +470,7 @@ function tick(): void {
   const m = app.match;
   if (fx.hitstop > 0) { fx.hitstop--; return; }
   // a drag still held when the countdown ends launches along the drag, not automatically
-  if (aiming.on && aim !== null && m.phase === 'aim' && m.phaseTicks >= AIM_TICKS - 1 && launch(m, aim)) onEvents(m.sim.events.splice(0), app.intro);
+  if (aiming.on && aim !== null && m.phase === 'aim' && m.phaseTicks >= (m.aimTicks ?? AIM_TICKS) - 1 && launch(m, aim)) onEvents(m.sim.events.splice(0), app.intro);
   stepMatch(m);
   if (m.phase === 'clash') for (const b of m.sim.balls) if (!b.decoy) fx.trail(b.team, b.x, b.y);
   onEvents(m.sim.events, app.intro);
@@ -473,7 +499,7 @@ function drawAim(c: CanvasRenderingContext2D): void {
   poly(c, [210 * k, -22 * k, 256 * k, 0, 210 * k, 22 * k, 222 * k, 0]);
   ink(c, '#ffd23f', 3);
   c.restore();
-  const left = (AIM_TICKS - m.phaseTicks) / 60;
+  const left = ((m.aimTicks ?? AIM_TICKS) - m.phaseTicks) / 60;
   outlined(c, String(Math.max(1, Math.ceil(left))), a.x + a.w / 2, a.y + a.h * 0.46, 56 * (1 + (left % 1) * 0.25), '#ffd23f');
   outlined(c, TEXT.aimHint, a.x + a.w / 2, a.y + a.h * 0.59, 15, '#fff', a.w - 20);
 }

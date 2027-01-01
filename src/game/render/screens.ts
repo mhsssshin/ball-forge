@@ -22,7 +22,7 @@ import { drawWeapon } from './weaponArt';
 type C = CanvasRenderingContext2D;
 
 export type Modal =
-  | { kind: 'result'; won: boolean; coins: number; unlocked: number | null; doubled: boolean; streak?: WinStreak; pvp?: PvpReward; daily?: DailyReward }
+  | { kind: 'result'; won: boolean; coins: number; unlocked: number | null; doubled: boolean; streak?: WinStreak; pvp?: PvpReward; daily?: DailyReward; rescue?: boolean }
   | { kind: 'box'; result: BoxResult }
   | { kind: 'offline'; report: OfflineReport }
   /** t: seconds spinning; lock: seconds since it stopped, -1 while spinning */
@@ -61,6 +61,7 @@ export interface App {
   equipAndFight(id: PartId): void;
   claimOffline(double: boolean): void;
   doubleCoins(): void;
+  secondChance(): void;
   /** the ghost being fought, null in a champion match */
   foe: Ghost | null;
   nickname: string;
@@ -404,7 +405,9 @@ export function drawModal(c: C, v: View, ui: Ui, app: App, t: number): void {
   // the win streak gets a line of its own, only when there is one
   // results carry the play time chip on a line above the buttons
   const chip = m.kind === 'result' ? 22 : 0;
-  const L = modalLayout(v, (m.kind === 'offline' ? 372 : m.kind === 'result' && m.pvp ? 340 : m.kind === 'roulette' || m.kind === 'profile' ? 376 : 300) + (streakLine ? 20 : 0) + chip);
+  // the second chance gets a row of its own above the usual buttons
+  const rescue = m.kind === 'result' && m.rescue ? 60 : 0;
+  const L = modalLayout(v, (m.kind === 'offline' ? 372 : m.kind === 'result' && m.pvp ? 340 : m.kind === 'roulette' || m.kind === 'profile' ? 376 : 300) + (streakLine ? 20 : 0) + chip + rescue);
   const s = app.save;
   c.fillStyle = '#0b0712bb';
   c.fillRect(0, 0, v.W, v.H);
@@ -413,7 +416,8 @@ export function drawModal(c: C, v: View, ui: Ui, app: App, t: number): void {
   const cx = L.panel.x + L.panel.w / 2, y = L.panel.y, w = L.panel.w - 24;
   const [main, left, right] = L.buttons;
   const wide = { x: left.x, y: left.y, w: right.x + right.w - left.x, h: left.h };
-  if (chip) drawMilestoneChip(c, ui, { x: main.x, y: main.y - 22, w: main.w, h: 18 }, app, 1);
+  if (chip) drawMilestoneChip(c, ui, { x: main.x, y: main.y - rescue - 22, w: main.w, h: 18 }, app, 1);
+  if (rescue) ui.button(c, 'second-chance', { x: main.x, y: main.y - rescue, w: main.w, h: main.h }, TEXT.rescue, () => app.secondChance(), { size: 20, sub: TEXT.rescueSub, fill: '#2f8a6a' }, 1);
   if (m.kind === 'roulette') {
     const locked = m.lock >= 0;
     outlined(c, locked ? TEXT.locking : TEXT.searching, cx, y + 30, locked ? 32 * (1 + Math.max(0, 0.2 - m.lock)) : 22, locked ? '#ffd23f' : '#fff', w);

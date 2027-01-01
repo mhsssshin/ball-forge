@@ -9,7 +9,7 @@ export const ROUND_END_TICKS = Math.round(1.1 * TICK_HZ);
 export const ROUND_LIMIT_TICKS = 35 * TICK_HZ;
 
 export function createMatch(player: Loadout, enemy: Loadout, seed: number, roundsToWin = 1): MatchState {
-  return { sim: createSim(player, enemy, seed), phase: 'aim', phaseTicks: 0, round: 1, roundsToWin, wins: [0, 0], winner: null, sparks: 0, dashUsed: false };
+  return { sim: createSim(player, enemy, seed), phase: 'aim', phaseTicks: 0, round: 1, roundsToWin, wins: [0, 0], winner: null, sparks: 0, dashUsed: false, roundSeed: seed };
 }
 
 /** the angle used when the 3 s countdown runs out, and by the AI: toward the opponent with some spread */
@@ -56,7 +56,7 @@ export function stepMatch(m: MatchState): void {
   m.phaseTicks++;
   if (m.phase === 'aim') {
     m.sim.events.length = 0;
-    if (m.phaseTicks >= AIM_TICKS) launch(m, autoAngle(m, 0));
+    if (m.phaseTicks >= (m.aimTicks ?? AIM_TICKS)) launch(m, autoAngle(m, 0));
   } else if (m.phase === 'clash') {
     stepSim(m.sim);
     const [a, b] = m.sim.balls;
@@ -67,7 +67,9 @@ export function stepMatch(m: MatchState): void {
       const [a, b] = m.sim.loadouts;
       m.round++;
       m.dashUsed = false;
-      m.sim = createSim(a, b, (m.sim.rng.s + m.round * 7919) >>> 0);
+      m.roundSeed = (m.sim.rng.s + m.round * 7919) >>> 0;
+      m.sim = createSim(a, b, m.roundSeed);
+      m.aimTicks = undefined;
       m.phase = 'aim';
       m.phaseTicks = 0;
     }
