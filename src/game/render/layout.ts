@@ -17,10 +17,10 @@ const r = (x: number, y: number, w: number, h: number): Rect => ({ x, y, w, h })
 
 export interface BattleLayout { arena: Rect; player: Rect; enemy: Rect; forge: Rect; pvp: Rect; sound: Rect; mode: Rect; prev: Rect; stage: Rect; next: Rect; dash: Rect; daily: Rect }
 
-/** the two cards over the attract fight: the ranked tier, and under it the daily ghost */
-export function introCards(a: Rect): { tier: Rect; daily: Rect } {
+/** over the attract fight: the ranked tier, under it the daily ghost, and the upload notice below FIGHT! */
+export function introCards(a: Rect): { tier: Rect; daily: Rect; notice: Rect } {
   const tier = r(a.x + a.w * 0.06, a.y + a.h * 0.19, a.w * 0.88, 82);
-  return { tier, daily: r(tier.x, tier.y + tier.h + 6, tier.w, 58) };
+  return { tier, daily: r(tier.x, tier.y + tier.h + 6, tier.w, 58), notice: r(a.x + 10, a.y + a.h - 60, a.w - 20, 52) };
 }
 
 export function battleLayout(v: View): BattleLayout {
@@ -100,14 +100,16 @@ export function forgeLayout(v: View): ForgeLayout {
       back: r(x + w * 0.72, H - 56, w * 0.28, 50),
     };
   }
-  const ph = Math.max(104, Math.round((H - 660) * 0.4) + 104);
-  const sy = 36 + ph + 6;
+  // the preview and, on a line of its own under it, the wallet
+  const band = Math.max(138, Math.round((H - 660) * 0.4) + 104);
+  const ph = band - 34;
+  const sy = 36 + band + 6;
   const gy = sy + 62 + 44;
   return {
     title: r(8, 4, W - 186, 30),
     profile: r(W - 172, 4, 164, 30),
     preview: r(8, 36, W - 16, ph),
-    wallet: r(W - 160, 40, 148, 26),
+    wallet: r(8, 36 + ph + 7, W - 16, 26),
     slots: row(5, 8, sy, W - 16, 62),
     tabs: row(3, 8, sy + 66, W - 16, 40),
     grid: r(8, gy + 4, W - 16, H - gy - 4 - 176),

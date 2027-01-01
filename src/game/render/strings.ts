@@ -98,6 +98,8 @@ export const TEXT = {
   record: (wins: number, losses: number): string => `${wins}W ${losses}L`,
   online: 'Online ghosts connected',
   offline: 'Saved on this device · practice ghosts',
+  /** shown before anything can be uploaded; the nickname form in index.html repeats it */
+  ghostNotice: 'Online ghosts upload a random ID, your nickname, build, rating and win/loss record so others can face you. Only use a nickname you are happy to show.',
   editName: 'EDIT NICKNAME',
   randomName: 'RANDOM NAME',
   close: 'CLOSE',

@@ -284,6 +284,19 @@ const fontOf = (size: number): string => (size > FONT.display
   ? `900 ${size}px "Arial Black", system-ui, sans-serif`
   : `bold ${size}px Arial, system-ui, sans-serif`);
 
+/** breaks a sentence into lines that fit `maxWidth` at `size` */
+export function wrapText(c: C, text: string, size: number, maxWidth: number): string[] {
+  c.font = fontOf(size);
+  const lines: string[] = [];
+  for (const word of text.split(' ')) {
+    const last = lines.length - 1;
+    const joined = `${lines[last]} ${word}`;
+    if (last >= 0 && c.measureText(joined).width <= maxWidth) lines[last] = joined;
+    else lines.push(word);
+  }
+  return lines;
+}
+
 /**
  * Thick-outlined comic lettering. Text wider than `maxWidth` gets a smaller size first (down to
  * `FONT.label`) and is only then squeezed sideways.

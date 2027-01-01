@@ -39,6 +39,8 @@ describe('English only interface', () => {
     expect(html).toContain('<html lang="en">');
     expect(html).toContain('<title>Ball Forge</title>');
     expect(HANGUL.test(html)).toBe(false);
+    // the form says the same about uploads as the canvas
+    expect(html).toContain(TEXT.ghostNotice);
   });
 
   it('has no Korean written into any source file', () => {

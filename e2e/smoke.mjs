@@ -3,12 +3,18 @@
 // clipped widget or console error. Screenshots go to e2e/out/.
 // It also fails on Korean anywhere on the page or canvas, and on canvas lettering that is too small
 // or squeezed sideways.
-// Supabase is always intercepted here: tests must never write to the live table.
+// The first pass switches online ghosts on; Supabase is always intercepted, tests must never write to the
+// live table. The daily pass runs the game as shipped and fails on any request to another host.
 import { mkdirSync } from 'node:fs';
 import { chromium } from 'playwright';
 import { preview } from 'vite';
 
-const PORT = 4317;
+const sizes = [[390, 844, true], [844, 390, true], [907, 510, false], [1280, 720, false], [370, 208, false]];
+// `node e2e/smoke.mjs 390x844` checks one size, on a port of its own so that sizes can run side by side
+const only = process.argv[2];
+const picked = sizes.filter(([w, h]) => !only || only === `${w}x${h}`);
+if (!picked.length) throw new Error(`unknown size ${only}`);
+const PORT = only ? 4330 + sizes.indexOf(picked[0]) : 4317;
 const server = await preview({ preview: { port: PORT, strictPort: true }, logLevel: 'error' });
 const browser = await chromium.launch();
 mkdirSync('e2e/out', { recursive: true });
@@ -59,8 +65,7 @@ async function checkText(page, tag) {
   return smallest;
 }
 
-const sizes = [[390, 844, true], [844, 390, true], [907, 510, false], [1280, 720, false], [370, 208, false]];
-for (const [w, h, touch] of sizes) {
+for (const [w, h, touch] of picked) {
   const tag = `${w}x${h}`;
   const context = await browser.newContext({ viewport: { width: w, height: h }, hasTouch: touch });
   const uploads = [];
@@ -74,7 +79,7 @@ for (const [w, h, touch] of sizes) {
   const page = await context.newPage();
   page.on('pageerror', (e) => failures.push(`${tag} pageerror ${e.message}`));
   page.on('console', (m) => { if (m.type() === 'error') failures.push(`${tag} console ${m.text()}`); });
-  await page.goto(`http://localhost:${PORT}/`);
+  await page.goto(`http://localhost:${PORT}/?ghostsRemote=1`);
   await page.waitForFunction(() => window.__bf && window.__bf.widgets.length > 0);
   let smallest = Infinity;
   const lettering = async (name) => { smallest = Math.min(smallest, await checkText(page, `${tag} ${name}`)); };
@@ -94,6 +99,11 @@ for (const [w, h, touch] of sizes) {
       }
     }
     await page.screenshot({ path: `e2e/out/${tag}-${name}.png` });
+  };
+  /** blocks that must be registered, or the overlap check above would not see them */
+  const expectWidgets = async (name, ids) => {
+    const have = await page.evaluate(() => window.__bf.widgets.map((x) => x.id));
+    for (const id of ids) if (!have.includes(id)) failures.push(`${tag} ${name}: ${id} not registered`);
   };
   const point = async (vx, vy) => page.evaluate(([x, y]) => { const v = window.__bf.view; return [v.ox + x * v.scale, v.oy + y * v.scale]; }, [vx, vy]);
   const tap = async (id) => {
@@ -141,6 +151,7 @@ for (const [w, h, touch] of sizes) {
   };
 
   await check('1-intro');
+  await expectWidgets('1-intro', ['fight', 'notice']);
   if (!(await page.evaluate(() => window.__bf.widgets.some((x) => x.id === 'daily-card')))) failures.push(`${tag} no daily card on the intro`);
   if ((await dashState()).on) failures.push(`${tag} dash usable on the intro`);
   const t0 = Date.now();
@@ -203,6 +214,7 @@ for (const [w, h, touch] of sizes) {
   if (retry > 2) failures.push(`${tag} retry took ${retry}s`);
   await tap('forge');
   await check('7-forge');
+  await expectWidgets('7-forge', ['title', 'profile', 'preview', 'wallet', 'info', 'box', 'pvp', 'back']);
   const widgetIds = await page.evaluate(() => window.__bf.widgets.map((x) => x.id));
   for (const s of ['base', 'wall', 'aura', 'weapon1', 'weapon2']) if (!widgetIds.includes(`slot-${s}`)) failures.push(`${tag} slot ${s} missing`);
   const save = () => page.evaluate(() => window.__bf.save);
@@ -264,6 +276,7 @@ for (const [w, h, touch] of sizes) {
   await tap('forge');
   await tap('profile');
   await check('9a-profile');
+  await expectWidgets('9a-profile', ['notice']);
   const nick = () => page.evaluate(() => window.__bf.pvp.nickname);
   const first = await nick();
   await tap('nick-random');
@@ -271,7 +284,12 @@ for (const [w, h, touch] of sizes) {
   await tap('nick-edit');
   await lettering('nickname form');
   await page.screenshot({ path: `e2e/out/${tag}-9a-nick.png` });
-  await page.fill('#nick-input', '대장 냥이');
+  const form = await page.evaluate(() => {
+    const r = document.querySelector('#nick form').getBoundingClientRect();
+    return { top: r.top, left: r.left, right: innerWidth - r.right, bottom: innerHeight - r.bottom, note: document.getElementById('nick-note').getBoundingClientRect().height };
+  });
+  if (Object.values(form).some((n) => n < 0) || !form.note) failures.push(`${tag} nickname form clipped ${JSON.stringify(form)}`);
+  await page.fill('#nick-input','대장 냥이');
   await page.keyboard.press('Enter');
   if ((await nick()) !== '대장 냥이') failures.push(`${tag} nickname not saved`);
   await tap('profile-close');
@@ -280,6 +298,7 @@ for (const [w, h, touch] of sizes) {
   await tap('pvp');
   await page.waitForTimeout(500);
   await check('9b-reel');
+  await expectWidgets('9b-reel', ['reel', 'notice']);
   await page.waitForFunction(() => window.__bf.pvp.locked, null, { timeout: 8000 });
   const target = await page.evaluate(() => window.__bf.pvp.target);
   await check('9c-lock');
@@ -307,9 +326,11 @@ for (const [w, h, touch] of sizes) {
     await tap('retry');
     if (await page.evaluate(() => window.__bf.pvp.foe)) failures.push(`${tag} still in PvP after leaving`);
   }
-  await page.waitForTimeout(1800);
+  // usually 1.5 s after the last change; the 20 s autosave may restart that delay once
+  const uploaded = () => { const u = uploads.at(-1); return u?.nickname === TYPED && u.wins + u.losses === (full ? 2 : 1) && !!u.build_json?.weapon1; };
+  for (let i = 0; i < 50 && !uploaded(); i++) await page.waitForTimeout(100);
   const up = uploads.at(-1);
-  if (!up || up.nickname !== '대장 냥이' || up.wins + up.losses !== (full ? 2 : 1) || !up.build_json?.weapon1) failures.push(`${tag} upload wrong ${JSON.stringify(up)}`);
+  if (!uploaded()) failures.push(`${tag} upload wrong ${JSON.stringify(up)}`);
   const season = await page.evaluate(() => window.__bf.save.season);
   if (!/^\d{4}-\d{2}$/.test(season.id) || season.peakRating < 1000) failures.push(`${tag} season not tracked ${JSON.stringify(season)}`);
   await lettering('first visit');
@@ -359,10 +380,11 @@ for (const [w, h, touch] of sizes) {
 // the daily challenge over two days on a fixed clock, with a build strong enough to win it
 const day1 = Date.parse('2026-12-31T12:00:00+09:00');
 const strong = { v: 2, base: 'iron', weapon1: 'scythe', weapon2: 'plasma', aura: 'resonance', wall: 'shards', owned: ['scythe', 'plasma', 'resonance', 'shards'], levels: { iron: 5, scythe: 5, plasma: 5, resonance: 5, shards: 5 }, onboarded: true, firstBox: true, wins: 5, unlocked: 5, stage: 5, seed: 7 };
-for (const [w, h, touch] of sizes) {
+for (const [w, h, touch] of picked) {
   const tag = `daily ${w}x${h}`;
   const context = await browser.newContext({ viewport: { width: w, height: h }, hasTouch: touch });
   await context.route('https://*.supabase.co/**', (route) => route.fulfill({ status: 200, headers: { 'access-control-allow-origin': '*', 'access-control-allow-headers': '*' }, contentType: 'application/json', body: route.request().method() === 'GET' ? '[]' : '' }));
+  context.on('request', (r) => { if (/^https?:/.test(r.url()) && new URL(r.url()).hostname !== 'localhost') failures.push(`${tag}: request to ${r.url()}`); });
   // added once: a reload keeps what the game wrote
   await context.addInitScript(([s, now]) => { if (!localStorage.getItem('ball_forge_save_v1')) localStorage.setItem('ball_forge_save_v1', JSON.stringify({ ...s, lastSeen: now })); }, [strong, day1]);
   await context.addInitScript(watchCanvas);

@@ -8,7 +8,7 @@ import { cooldown01, maxHpOf } from '../sim/physics';
 import type { MatchState, PartId, SaveData, SimState, SlotId, Team } from '../sim/types';
 import { IDLE_AURA, drawAura } from './auraArt';
 import { drawBall } from './balls';
-import { ABILITY_SLOTS, FONT, POP_SEC, outlined, type Fx } from './fx';
+import { ABILITY_SLOTS, FONT, POP_SEC, outlined, wrapText, type Fx } from './fx';
 import { drawPartIcon } from './icons';
 import { abilityCells, battleLayout, forgeLayout,gridCards, modalLayout, type Rect, type View } from './layout';
 import { drawMiniBall, drawRankGauge, drawReel, drawTierBadge, tierFrame } from './pvpArt';
@@ -227,6 +227,18 @@ export function drawTierCard(c: C, ui: Ui, r: Rect, app: App): void {
   outlined(c, TEXT.seasonBest(tierDef(s.peakTier).name, s.peakRating), x, r.y + 72, FONT.label, '#b9aed8', w, 'left');
 }
 
+const NOTICE_LINE = 15;
+
+/** what online ghosts publish, in small print centred in `r`; shown wherever a first upload can start */
+export function drawGhostNotice(c: C, ui: Ui, r: Rect, layer = 0): void {
+  ui.region('notice', r, layer);
+  // over the attract fight it needs a backing of its own
+  if (!layer) box(c, r, '#2c2342ee', 10, 3);
+  const w = r.w - 10;
+  const lines = wrapText(c, TEXT.ghostNotice, FONT.label, w);
+  lines.forEach((line, i) => outlined(c, line, r.x + r.w / 2, r.y + r.h / 2 + (i - (lines.length - 1) / 2) * NOTICE_LINE, FONT.label, '#d9cff2', w));
+}
+
 /** the equipped build, turning, with both weapons and the body part */
 function preview(c: C, p: Rect, s: SaveData, t: number, landscape: boolean): void {
   box(c, p, '#3a2c58');
@@ -262,8 +274,7 @@ export function drawForge(c: C, v: View, ui: Ui, app: App, t: number): void {
   ui.region('preview', L.preview);
   preview(c, L.preview, s, t, v.landscape);
   tierFrame(c, L.preview, s.pvp.tier, 3, 4);
-  // the wallet sits inside the preview in portrait and under it in landscape
-  if (v.landscape) ui.region('wallet', L.wallet);
+  ui.region('wallet', L.wallet);
   box(c, L.wallet, '#2c2342');
   outlined(c, TEXT.wallet(s.coins, s.scrap), L.wallet.x + L.wallet.w / 2, L.wallet.y + L.wallet.h / 2, v.landscape ? 15 : FONT.label, '#ffe9a8', L.wallet.w - 10);
 
@@ -342,7 +353,7 @@ export function drawForge(c: C, v: View, ui: Ui, app: App, t: number): void {
 export function drawModal(c: C, v: View, ui: Ui, app: App, t: number): void {
   const m = app.modal;
   if (!m) return;
-  const L = modalLayout(v, m.kind === 'offline' ? 372 : (m.kind === 'result' && m.pvp) || m.kind === 'roulette' ? 340 : m.kind === 'profile' ? 360 : 300);
+  const L = modalLayout(v, m.kind === 'offline' ? 372 : m.kind === 'result' && m.pvp ? 340 : m.kind === 'roulette' || m.kind === 'profile' ? 376 : 300);
   const s = app.save;
   c.fillStyle = '#0b0712bb';
   c.fillRect(0, 0, v.W, v.H);
@@ -358,22 +369,24 @@ export function drawModal(c: C, v: View, ui: Ui, app: App, t: number): void {
     const win = { x: L.panel.x + 16, y: y + 60, w: L.panel.w - 32, h: 144 };
     ui.region('reel', win, 1);
     drawReel(c, win, m.reel, reelPos(m.reel.length, m.t), t, locked);
+    drawGhostNotice(c, ui, { x: L.panel.x + 8, y: y + 205, w: L.panel.w - 16, h: 46 }, 1);
     if (locked) ui.button(c, 'pvp-fight', main, TEXT.fightNow, () => app.startPvp(), { size: 24, fill: '#e2452f' }, 1);
     else {
       ui.button(c, 'pvp-skip', main, TEXT.skip, () => app.startPvp(), { size: 18, fill: '#8a3fc4' }, 1);
       ui.button(c, 'pvp-cancel', wide, TEXT.cancel, () => app.restart(), { size: 15 }, 1);
     }
   } else if (m.kind === 'profile') {
-    outlined(c, TEXT.profile, cx, y + 28, 22, '#ffd23f', w);
-    drawTierBadge(c, s.pvp.tier, cx, y + 72, 24);
-    outlined(c, app.nickname, cx, y + 112, 20, '#fff', w);
-    outlined(c, `${tierDef(s.pvp.tier).name} · R ${s.pvp.rating} · ${TEXT.record(s.pvp.wins, s.pvp.losses)}`, cx, y + 134, FONT.body, tierDef(s.pvp.tier).color, w);
-    drawRankGauge(c, { x: L.panel.x + 20, y: y + 145, w: L.panel.w - 40, h: 18 }, s.pvp);
-    outlined(c, app.online ? TEXT.online : TEXT.offline, cx, y + 174, FONT.label, '#b9aed8', w);
-    outlined(c, TEXT.season(seasonId(app.now), seasonDaysLeft(app.now)), cx, y + 190, FONT.body, '#fff', w);
-    outlined(c, TEXT.seasonBest(tierDef(s.season.peakTier).name, s.season.peakRating), cx, y + 206, FONT.label, '#ffe9a8', w);
+    outlined(c, TEXT.profile, cx, y + 24, 22, '#ffd23f', w);
+    drawTierBadge(c, s.pvp.tier, cx, y + 58, 18);
+    outlined(c, app.nickname, cx, y + 91, 20, '#fff', w);
+    outlined(c, `${tierDef(s.pvp.tier).name} · R ${s.pvp.rating} · ${TEXT.record(s.pvp.wins, s.pvp.losses)}`, cx, y + 111, FONT.body, tierDef(s.pvp.tier).color, w);
+    drawRankGauge(c, { x: L.panel.x + 20, y: y + 121, w: L.panel.w - 40, h: 18 }, s.pvp);
+    outlined(c, app.online ? TEXT.online : TEXT.offline, cx, y + 149, FONT.label, '#b9aed8', w);
+    outlined(c, TEXT.season(seasonId(app.now), seasonDaysLeft(app.now)), cx, y + 164, FONT.body, '#fff', w);
+    outlined(c, TEXT.seasonBest(tierDef(s.season.peakTier).name, s.season.peakRating), cx, y + 179, FONT.label, '#ffe9a8', w);
     const last = s.season.last;
-    if (last) outlined(c, TEXT.lastSeason(last.id, tierDef(last.peakTier).name, last.peakRating), cx, y + 222, FONT.label, '#b9aed8', w);
+    if (last) outlined(c, TEXT.lastSeason(last.id, tierDef(last.peakTier).name, last.peakRating), cx, y + 194, FONT.label, '#b9aed8', w);
+    drawGhostNotice(c, ui, { x: L.panel.x + 8, y: y + 205, w: L.panel.w - 16, h: 46 }, 1);
     ui.button(c, 'nick-edit', main, TEXT.editName, () => app.editNickname(), { size: 18, fill: '#3f6a9a' }, 1);
     ui.button(c, 'nick-random', left, TEXT.randomName, () => app.rerollNickname(), { size: 14 }, 1);
     ui.button(c, 'profile-close', right, TEXT.close, () => app.closeModal(), { size: 16 }, 1);

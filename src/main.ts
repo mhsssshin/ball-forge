@@ -7,7 +7,7 @@ import { drawScene } from './game/render/scene';
 import { circle, ink, poly } from './game/render/shapes';
 import { tierFrame } from './game/render/pvpArt';
 import { TEXT } from './game/render/strings';
-import { AUTO_FIGHT_SECONDS, SPIN_SECONDS, drawBattleHud, drawDailyCard, drawForge, drawModal, drawTierCard, idsFor, reelPos, type App, type Modal } from './game/render/screens';
+import { AUTO_FIGHT_SECONDS, SPIN_SECONDS, drawBattleHud, drawDailyCard, drawForge, drawGhostNotice, drawModal, drawTierCard, idsFor, reelPos, type App, type Modal } from './game/render/screens';
 import { Ui } from './game/render/ui';
 import { categoryOf, partDef } from './game/sim/data';
 import { ghostLoadout, pickGhost, type Ghost } from './game/sim/ghost';
@@ -448,6 +448,8 @@ function render(): void {
       const pulse = 1 + Math.sin(clock * 6) * 0.04;
       const w = a.w * 0.62 * pulse, h = 74 * pulse;
       ui.button(c, 'fight', { x: a.x + (a.w - w) / 2, y: a.y + a.h * 0.62, w, h }, TEXT.fight, () => app.fight(), { size: 34, fill: '#e2452f' });
+      // the first upload follows the first fight, so it is announced before it
+      drawGhostNotice(c, ui, cards.notice);
     } else if (app.match.phase === 'aim' && !app.modal) drawAim(c);
     if (banner.t > 0) outlined(c, banner.text, a.x + a.w / 2, a.y + a.h * 0.28, 30, '#ffd23f', a.w - 16);
   }
