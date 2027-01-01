@@ -6,6 +6,7 @@ import { drawBall } from './balls';
 import { FONT, outlined } from './fx';
 import type { Rect } from './layout';
 import { INK, ink, poly, star } from './shapes';
+import { tierName } from '../i18n';
 import { TEXT, gapText } from './strings';
 import { box } from './ui';
 import { drawWeapon } from './weaponArt';
@@ -68,7 +69,7 @@ function ghostCard(c: C, r: Rect, g: Ghost, t: number): void {
   const x = r.x + r.w * 0.4, w = r.w * 0.56;
   outlined(c, g.nickname, x, r.y + r.h * 0.22, 17, '#fff', w, 'left');
   drawTierBadge(c, g.tier, x + 11, r.y + r.h * 0.5, 12);
-  outlined(c, tierDef(g.tier).name, x + 27, r.y + r.h * 0.5, 14, tierDef(g.tier).color, w - 27, 'left');
+  outlined(c, tierName(g.tier), x + 27, r.y + r.h * 0.5, 14, tierDef(g.tier).color, w - 27, 'left');
   outlined(c, `R ${g.rating} · ${TEXT.record(g.wins, g.losses)}`, x, r.y + r.h * 0.71, FONT.body, '#ffe9a8', w, 'left');
   outlined(c, g.source === 'online' ? TEXT.userGhost : TEXT.practiceGhost, r.x + r.w - 10, r.y + r.h - 12, FONT.label, '#b9aed8', w, 'right');
 }

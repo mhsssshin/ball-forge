@@ -167,6 +167,10 @@ export interface SaveData {
   boxesOpened: number;
   seed: number;
   muted: boolean;
+  /** chosen language, null until the first start picks one */
+  lang: 'en' | 'ko' | null;
+  /** sound effect volume 0..100 in steps of 10 */
+  sfxVol: number;
   quick: boolean;
   lastSeen: number;
   /** ghost PvP ranking */

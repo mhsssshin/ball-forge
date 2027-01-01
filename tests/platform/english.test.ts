@@ -43,9 +43,9 @@ describe('English only interface', () => {
     expect(html).toContain(TEXT.ghostNotice);
   });
 
-  it('has no Korean written into any source file', () => {
+  it('has no Korean written into any source file but the Korean dictionary', () => {
     const sources = import.meta.glob('../../src/**/*.ts', { query: '?raw', import: 'default', eager: true }) as Record<string, string>;
     expect(Object.keys(sources).length).toBeGreaterThan(20);
-    expect(Object.entries(sources).filter(([, s]) => HANGUL.test(code(s))).map(([file]) => file)).toEqual([]);
+    expect(Object.entries(sources).filter(([file, s]) => !file.endsWith('/i18n/ko.ts') && HANGUL.test(code(s))).map(([file]) => file)).toEqual([]);
   });
 });

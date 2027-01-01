@@ -76,7 +76,17 @@ export function abilityCells(panel: Rect): Rect[] {
   return Array.from({ length: 5 }, (_, i) => r(x + step * i + (step - size) / 2, y, size, size));
 }
 
-export interface ForgeLayout { title: Rect; profile: Rect; wallet: Rect; preview: Rect; slots: Rect[]; tabs: Rect[]; grid: Rect; cols: number; info: Rect; upScrap: Rect; upCoins: Rect; box: Rect; pvp: Rect; back: Rect }
+/** the settings button in the top right corner of the home screen arena */
+export const homeGear = (a: Rect): Rect => r(a.x + a.w - 40, a.y + 4, 32, 32);
+
+/** the settings dialog: language pair, volume track, mute and close */
+export function settingsLayout(v: View): { panel: Rect; lang: Rect[]; slider: Rect; mute: Rect; close: Rect } {
+  const { panel } = modalLayout(v, 330);
+  const x = panel.x + 16, w = panel.w - 32, y = panel.y;
+  return { panel, lang: row(2, x, y + 74, w, 50), slider: r(x, y + 154, w, 44), mute: r(x, y + 208, w, 48), close: r(x, y + 264, w, 50) };
+}
+
+export interface ForgeLayout { title: Rect; profile: Rect; gear: Rect; wallet: Rect; preview: Rect; slots: Rect[]; tabs: Rect[]; grid: Rect; cols: number; info: Rect; upScrap: Rect; upCoins: Rect; box: Rect; pvp: Rect; back: Rect }
 
 export const CARD_H = 76;
 export const CARD_GAP = 6;
@@ -93,7 +103,8 @@ export function forgeLayout(v: View): ForgeLayout {
     const x = left + 16, w = W - x - 8;
     return {
       title: r(8, 8, left * 0.36, 30),
-      profile: r(8 + left * 0.36 + 4, 8, left * 0.64 - 4, 30),
+      profile: r(8 + left * 0.36 + 4, 8, left * 0.64 - 44, 30),
+      gear: r(left + 8 - 36, 8, 36, 30),
       preview: r(8, 42, left, H - 154),
       wallet: r(8, H - 106, left, 42),
       box: r(8, H - 58, left * 0.6 - 3, 50),
@@ -115,7 +126,8 @@ export function forgeLayout(v: View): ForgeLayout {
   const gy = sy + 62 + 44;
   return {
     title: r(8, 4, W - 186, 30),
-    profile: r(W - 172, 4, 164, 30),
+    profile: r(W - 172, 4, 124, 30),
+    gear: r(W - 44, 4, 36, 30),
     preview: r(8, 36, W - 16, ph),
     wallet: r(8, 36 + ph + 7, W - 16, 26),
     slots: row(5, 8, sy, W - 16, 62),

@@ -3,6 +3,7 @@ let ctx: AudioContext | null = null;
 let master: GainNode | null = null;
 let noise: AudioBuffer | null = null;
 let muted = false;
+let volume = 0.6;
 const last: Record<string, number> = {};
 
 export function unlockAudio(): void {
@@ -10,7 +11,7 @@ export function unlockAudio(): void {
     if (!ctx) {
       ctx = new AudioContext();
       master = ctx.createGain();
-      master.gain.value = muted ? 0 : 0.5;
+      master.gain.value = muted ? 0 : volume;
       master.connect(ctx.destination);
       noise = ctx.createBuffer(1, ctx.sampleRate * 0.6, ctx.sampleRate);
       const d = noise.getChannelData(0);
@@ -22,7 +23,13 @@ export function unlockAudio(): void {
 
 export function setMuted(m: boolean): void {
   muted = m;
-  if (master) master.gain.value = m ? 0 : 0.5;
+  if (master) master.gain.value = m ? 0 : volume;
+}
+
+/** master volume 0..1; muting keeps it for later */
+export function setVolume(v01: number): void {
+  volume = Math.min(1, Math.max(0, v01));
+  if (master) master.gain.value = muted ? 0 : volume;
 }
 
 function tone(type: OscillatorType, from: number, to: number, dur: number, vol: number, delay = 0): void {

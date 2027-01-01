@@ -1,5 +1,5 @@
 import { DT, GAME_ID, MANUAL, TEST_HOOK } from './config';
-import { play, setMuted, unlockAudio, type Sound } from './game/audio/sfx';
+import { play, setMuted, setVolume, unlockAudio, type Sound } from './game/audio/sfx';
 import { drawBackdrop } from './game/render/arena';
 import { ABILITY_SLOTS, Fx, POP_SEC, outlined } from './game/render/fx';
 import { CARD_GAP, CARD_H, abilityCells, battleLayout,computeView, forgeLayout, introCards, type View } from './game/render/layout';
@@ -9,7 +9,10 @@ import { tierFrame } from './game/render/pvpArt';
 import { TEXT, rewardText } from './game/render/strings';
 import { AUTO_FIGHT_SECONDS, CLAIM_SECONDS, SPIN_SECONDS, drawBattleHud, drawCheckinCard, drawDailyCard, drawMilestoneChip, drawForge, drawGhostNotice, drawModal, drawTierCard, idsFor, reelPos, type App, type Modal } from './game/render/screens';
 import { Ui, box } from './game/render/ui';
-import { categoryOf, partDef } from './game/sim/data';
+import { categoryOf } from './game/sim/data';
+import { detectLang, pageText, partName, setLang, type Lang } from './game/i18n';
+import { gearButton, volumeAt } from './game/render/settingsArt';
+import { homeGear, settingsLayout } from './game/render/layout';
 import { ghostLoadout, pickGhost, type Ghost } from './game/sim/ghost';
 import { AIM_TICKS, createMatch, intervene, launch, stepMatch } from './game/sim/match';
 import { applyDailyResult, dailyCleared, dailyGhost, dateKey, rollSeason } from './game/sim/season';
@@ -67,6 +70,8 @@ let holdLastSeen = true;
 let checkingOffline = false;
 let claiming = false;
 const aiming = { on: false };
+/** the finger is on the volume slider */
+let sliding = false;
 /** a press inside the part list: it becomes a tap on release unless the finger moved */
 const drag = { on: false, moved: false, x: 0, y: 0, from: 0 };
 
@@ -252,6 +257,24 @@ const app: App = {
     persist();
     if (!app.intro) app.restart();
   },
+  openSettings() {
+    app.modal = { kind: 'settings' };
+    aiming.on = false;
+    play('tap');
+  },
+  closeSettings() {
+    // a finished match still owes its result
+    app.modal = screen === 'battle' && !app.intro && app.match.phase === 'matchEnd' && endTimer < 0 ? resultModal : null;
+    persist();
+    play('tap');
+  },
+  setLanguage(lang) {
+    save.lang = lang;
+    applyLanguage(lang);
+    banner.t = 0;
+    persist();
+    play('tap');
+  },
   toggleMute() {
     save.muted = !save.muted;
     setMuted(save.muted);
@@ -294,7 +317,7 @@ const app: App = {
     app.pick = id;
     persist();
     app.restart();
-    banner = { text: TEXT.equipped(partDef(id).name), t: 1.6 };
+    banner = { text: TEXT.equipped(partName(id)), t: 1.6 };
   },
   claimOffline(double) {
     const m = app.modal;
@@ -344,6 +367,26 @@ const app: App = {
   },
 };
 
+/** canvas text follows on the next frame; the words of index.html are rewritten here */
+function applyLanguage(lang: Lang): void {
+  setLang(lang);
+  document.documentElement.lang = lang;
+  for (const el of Array.from(document.querySelectorAll('[data-i18n]'))) {
+    const words = pageText(el.getAttribute('data-i18n')!);
+    if (words === undefined) continue;
+    if (el instanceof HTMLInputElement) el.placeholder = words;
+    else el.textContent = words;
+  }
+}
+
+function setSfxVolume(vol: number): void {
+  if (vol === save.sfxVol) return;
+  save.sfxVol = vol;
+  setVolume(vol / 100);
+  persist();
+  play('tap');
+}
+
 const nickBox = document.getElementById('nick') as HTMLDivElement;
 const nickInput = document.getElementById('nick-input') as HTMLInputElement;
 nickBox.querySelector('form')!.addEventListener('submit', (e) => {
@@ -388,6 +431,9 @@ function recoverFromCloud(): void {
   app.pick = save[app.slot] ?? idsFor(app.slot)[0];
   if (!late) return;
   setMuted(save.muted);
+  setVolume(save.sfxVol / 100);
+  save.lang = detectLang(location.search, save.lang, navigator.language);
+  applyLanguage(save.lang);
   void offlineCheck();
 }
 
@@ -525,6 +571,7 @@ function render(): void {
       drawTierCard(c, ui, cards.tier, app);
       drawDailyCard(c, ui, cards.daily, app, clock);
       drawCheckinCard(c, ui, cards.checkin, app, clock);
+      gearButton(c, ui, 'gear-home', homeGear(a), () => app.openSettings());
       // the chip shares the title block; on the smallest arena the title shrinks to make room
       const th = cards.title.h - 18;
       outlined(c, TEXT.title, a.x + a.w / 2, cards.title.y + th / 2 + 2, Math.min(36, th + 1), '#ffd23f', a.w - 96);
@@ -574,7 +621,7 @@ function drawPop(c: CanvasRenderingContext2D): void {
   const y = -64 + 72 * Math.min(1, (POP_SHOW_SEC - p.t) * 6, p.t * 4);
   box(c, { x, y, w, h: 56 }, '#2f8a6a', 14, 4);
   outlined(c, TEXT.milestonePop(p.r.min), view.W / 2, y + 18, 18, '#ffd23f', w - 16);
-  outlined(c, p.r.box ? `${rewardText(p.r)} · ${partDef(p.r.box.id).name}` : rewardText(p.r), view.W / 2, y + 40, 14, '#fff', w - 16);
+  outlined(c, p.r.box ? `${rewardText(p.r)} · ${partName(p.r.box.id)}` : rewardText(p.r), view.W / 2, y + 40, 14, '#fff', w - 16);
 }
 
 /** everything that moves with time, without drawing it */
@@ -637,6 +684,15 @@ canvas.addEventListener('pointerdown', (e) => {
       return;
     }
   }
+  if (app.modal?.kind === 'settings') {
+    const s = settingsLayout(view).slider;
+    if (p.x >= s.x && p.x <= s.x + s.w && p.y >= s.y && p.y <= s.y + s.h) {
+      sliding = true;
+      canvas.setPointerCapture(e.pointerId);
+      setSfxVolume(volumeAt(s, p.x));
+      return;
+    }
+  }
   if (ui.hit(p.x, p.y)) return;
   if (screen !== 'battle' || app.intro || app.modal || app.match.phase !== 'aim') return;
   const a = battleLayout(view).arena;
@@ -646,7 +702,8 @@ canvas.addEventListener('pointerdown', (e) => {
   aimAt(p.x, p.y);
 });
 canvas.addEventListener('pointermove', (e) => {
-  if (drag.on) {
+  if (sliding) setSfxVolume(volumeAt(settingsLayout(view).slider, toView(e).x));
+  else if (drag.on) {
     const p = toView(e);
     if (Math.hypot(p.x - drag.x, p.y - drag.y) > 8) drag.moved = true;
     if (drag.moved) app.scroll = Math.min(app.scrollMax, Math.max(0, drag.from - (p.y - drag.y)));
@@ -658,6 +715,7 @@ canvas.addEventListener('wheel', (e) => {
   app.scroll = Math.min(app.scrollMax, Math.max(0, app.scroll + (e.deltaY * (e.deltaMode === 1 ? 32 : 1)) / view.scale));
 }, { passive: false });
 canvas.addEventListener('pointerup', (e) => {
+  if (sliding) { sliding = false; return; }
   if (drag.on) {
     drag.on = false;
     const p = toView(e);
@@ -671,7 +729,7 @@ canvas.addEventListener('pointerup', (e) => {
   // the countdown may already have launched the ball
   if (aim !== null && launch(app.match, aim)) onEvents(app.match.sim.events.splice(0), false);
 });
-canvas.addEventListener('pointercancel', () => { aiming.on = false; drag.on = false; });
+canvas.addEventListener('pointercancel', () => { aiming.on = false; drag.on = false; sliding = false; });
 canvas.addEventListener('contextmenu', (e) => e.preventDefault());
 
 window.addEventListener('keydown', (e) => {
@@ -736,7 +794,8 @@ async function boot(): Promise<void> {
     platform.loadingStart();
     bar.set(0.7);
     step('resize', resize);
-    step('sound', () => setMuted(save.muted));
+    step('sound', () => { setMuted(save.muted); setVolume(save.sfxVol / 100); });
+    step('language', () => { save.lang = detectLang(location.search, save.lang, navigator.language); applyLanguage(save.lang); });
     step('match', () => reset(demoMatch()));
     step('render', render);
     bar.set(1);
