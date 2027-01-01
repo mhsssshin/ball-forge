@@ -3,6 +3,13 @@ export const GAME_ID= 'ball-forge';
 export const SAVE_KEY = 'ball_forge_save_v1';
 export const TEST_HOOK = '__bf';
 
+/**
+ * `?test=1&manual=1`: the game stands still until `__bf.stepExact(n)` moves it by exactly n ticks. It records the
+ * store videos (scripts/record_store.mjs). Without both parameters nothing changes.
+ */
+export const MANUAL: boolean =
+  typeof location !== 'undefined' && /[?&]test=1(&|$)/.test(location.search) && /[?&]manual=1(&|$)/.test(location.search);
+
 export const TICK_HZ = 60;
 export const DT = 1 / TICK_HZ;
 

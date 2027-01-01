@@ -1,4 +1,5 @@
 node_modules/
 dist/
 e2e/out/
+store_assets/.frames/
 .DS_Store

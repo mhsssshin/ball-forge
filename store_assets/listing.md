@@ -127,5 +127,10 @@ Arcade (secondary: Action, Casual)
 | `preview_landscape_1920x1080.mp4` | 15–20 s, 30 fps, H.264 yuv420p, no audio, first frame = landscape cover |
 | `preview_portrait_1080x1620.mp4` | 15–20 s, 30 fps, H.264 yuv420p, no audio, first frame = portrait cover |
 
+Rebuild and check the previews: `npm run build && npm run preview_video && npm run store:check`. This needs Playwright's Chromium
+(`npx playwright install chromium`) and ffmpeg: on PATH, or its full path in the `FFMPEG` environment variable. Both videos are
+real gameplay of the current build. One segment can be recorded again with `node scripts/record_store.mjs fight` (or `forge`,
+`pvp`, `final`), followed by `node scripts/encode_preview.mjs`.
+
 Covers: illustrated key art (AI-generated with the image tool, then brightened and titled in post) — the title "Ball Forge" is
 the only text. The title lettering uses the Luckiest Guy typeface (Apache 2.0).

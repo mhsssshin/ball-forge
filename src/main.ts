@@ -1,4 +1,4 @@
-import { DT, GAME_ID, TEST_HOOK } from './config';
+import { DT, GAME_ID, MANUAL, TEST_HOOK } from './config';
 import { play, setMuted, unlockAudio, type Sound } from './game/audio/sfx';
 import { drawBackdrop } from './game/render/arena';
 import { ABILITY_SLOTS, Fx, POP_SEC, outlined } from './game/render/fx';
@@ -516,9 +516,8 @@ let lastTime = 0;
 let acc = 0;
 let sinceSave = 0;
 
-function frame(now: number): void {
-  const dt = Math.min(0.1, lastTime ? (now - lastTime) / 1000 : DT);
-  lastTime = now;
+/** everything that moves with time, without drawing it */
+function advance(dt: number): void {
   clock += dt;
   acc += dt;
   for (let n = 0; acc >= DT && n < 6; n++) { tick(); acc -= DT; }
@@ -537,8 +536,20 @@ function frame(now: number): void {
   }
   sinceSave += dt;
   if (sinceSave > 20) { sinceSave = 0; persist(); }
+}
+
+function frame(now: number): void {
+  const dt = Math.min(0.1, lastTime ? (now - lastTime) / 1000 : DT);
+  lastTime = now;
+  advance(dt);
   render();
   requestAnimationFrame(frame);
+}
+
+/** manual mode: n steps of exactly one tick each, then one picture; finished when it returns */
+function stepExact(n: number): void {
+  for (let i = 0; i < n; i++) advance(DT);
+  render();
 }
 
 function toView(e: PointerEvent): { x: number; y: number } {
@@ -676,7 +687,7 @@ async function boot(): Promise<void> {
     else recovery.__bfOk?.();
   }
   platform.loadingStop();
-  requestAnimationFrame(frame);
+  if (!MANUAL) requestAnimationFrame(frame);
   // after the first frame, in slices: the report never delays the start
   setTimeout(() => void offlineCheck(), 0);
   // never awaited: the built-in ghosts cover a slow or missing server
@@ -707,6 +718,8 @@ async function boot(): Promise<void> {
     get pvp() { return { foe: app.foe?.nickname ?? null, target: app.modal?.kind === 'roulette' ? app.modal.reel[app.modal.reel.length - 1].nickname : null, locked: app.modal?.kind === 'roulette' && app.modal.lock >= 0, nickname: ghosts.nickname, net: ghosts.status, pool: ghosts.pool().length }; },
     get widgets() { return ui.widgets.map((w) => ({ id: w.id, layer: w.layer, enabled: !!w.tap, ...w.rect })); },
     launch: (angle: number) => launch(app.match, angle),
+    // `settled`: the offline check is over, so nothing asynchronous is left to change the scene
+    ...(MANUAL ? { stepExact, settled: () => !holdLastSeen } : {}),
   };
 }
 
