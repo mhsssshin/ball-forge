@@ -16,6 +16,27 @@ export type Team = 0 | 1;
 /** the five equip positions of the forge */
 export type SlotId = 'base' | 'wall' | 'aura' | 'weapon1' | 'weapon2';
 
+export interface PresetParts {
+  base: BaseId;
+  weapon1: WeaponId;
+  weapon2: WeaponId | null;
+  aura: AuraId | null;
+  wall: WallId | null;
+}
+
+/** a named build of the forge; part levels are not stored here */
+export interface Preset extends PresetParts { id: string; name: string }
+
+/** the builds both sides may send out over the rounds of one match */
+export interface Roster {
+  player: Loadout[];
+  /** indices into `player`, in the order they are sent out */
+  order: number[];
+  foe: Loadout[];
+}
+
+export interface RoundEntry { round: number; presetIndex: number; foeIndex: number; winner: Team }
+
 export interface Loadout {
   base: BaseId;
   weapon1: WeaponId;
@@ -141,6 +162,15 @@ export interface MatchState {
   roundSeed: number;
   /** aim countdown of this match when it differs from the usual */
   aimTicks?: number;
+  /** absent: both sides keep their one build */
+  roster?: Roster;
+  /** which of the roster is fighting this round */
+  presetIndex: number;
+  foeIndex: number;
+  /** every decided round, in order */
+  roundLog: RoundEntry[];
+  /** this round's build cannot be changed (a second chance replays it) */
+  locked?: boolean;
 }
 
 /** best rating and tier reached in one monthly season */
@@ -155,6 +185,11 @@ export interface SaveData {
   weapon2: WeaponId | null;
   aura: AuraId | null;
   wall: WallId | null;
+  /** 1..5 builds; the five fields above mirror the active one */
+  presets: Preset[];
+  activePreset: number;
+  /** preset indices in the order they are sent out */
+  lineup: number[];
   owned: PartId[];
   levels: Partial<Record<PartId, number>>;
   /** highest unlocked champion stage, 1..10 */

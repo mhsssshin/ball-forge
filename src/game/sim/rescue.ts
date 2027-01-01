@@ -19,6 +19,9 @@ export function rescueMatch(m: MatchState): boolean {
   const [player, foe] = m.sim.loadouts;
   const ratio = Math.max(0, m.sim.balls[1].hp) / m.sim.balls[1].maxHp;
   m.wins[1]--;
+  m.roundLog.pop();
+  // the replay is the same fight, so the same build
+  m.locked = true;
   m.sparks -= m.sim.sparks[0];
   m.sim = createSim(player, foe, m.roundSeed);
   const b = m.sim.balls[1];

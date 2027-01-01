@@ -1,7 +1,8 @@
 /** coins, part boxes, scrap upgrades, stage unlocks, ghost PvP rewards and the offline defence. Time is always passed in. */
 import { ALL_IDS, AURA_IDS, BASE_IDS, CHAMPIONS, MAX_LEVEL, WALL_IDS, WEAPON_IDS, categoryOf, champion } from './data';
-import { SEED_GHOSTS, cleanNickname, ghostLoadout, pickGhost, type Ghost } from './ghost';
-import { createMatch, runMatch } from './match';
+import { SEED_GHOSTS, cleanNickname, ghostLineup, ghostLoadout, pickGhost, type Ghost } from './ghost';
+import { createMatch, runMatch, setRoundLineup } from './match';
+import { MAIN_NAME, presetLoadouts, sanitizePresets, syncActive } from './presets';
 import { K_DEFENSE, START_RATING, TIERS, applyBattle, clampRating, defaultRank, resolveTier, tierDef, tierIndex, type RankState, type TierId } from './rank';
 import { int, makeRng, next } from './rng';
 import { applyReportRank, trackPeak } from './season';
@@ -25,6 +26,7 @@ export const STARTER_PARTS: PartId[] = [...BASE_IDS, 'blade', 'spike', 'turret',
 export function defaultSave(now = 0): SaveData {
   return {
     v: 2, coins: 0, scrap: 0, base: 'heavy', weapon1: 'blade', weapon2: 'spike', aura: 'shield', wall: null,
+    presets: [{ id: 'p1', name: MAIN_NAME, base: 'heavy', weapon1: 'blade', weapon2: 'spike', aura: 'shield', wall: null }], activePreset: 0, lineup: [0],
     owned: [...STARTER_PARTS], levels: {}, unlocked: 1, stage: 1, wins: 0, losses: 0,
     onboarded: false, firstBox: false, boxesOpened: 0, seed: (now % 4294967291) >>> 0 || 1,
     muted: false, lang: null, sfxVol: 60, quick: false, lastSeen: now, pvp: defaultRank(), pending: null,
@@ -59,8 +61,9 @@ export function sanitizeSave(raw: unknown, now = 0): SaveData {
   const weapon2 = old ? (weapon1 === d.weapon2 ? d.weapon1 : d.weapon2) : mine<WeaponId>(WEAPON_IDS, r.weapon2);
   const aura = old ? d.aura : mine<AuraId>(AURA_IDS, r.aura);
   const unlocked = num(r.unlocked, 1, 1, CHAMPIONS.length);
-  return {
+  const save: SaveData = {
     v: 2,
+    presets: [], activePreset: 0, lineup: [],
     coins: num(r.coins, 0), scrap: num(r.scrap, 0),
     base: has<BaseId>(BASE_IDS, r.base) ? r.base : d.base,
     weapon1, weapon2, aura,
@@ -84,6 +87,8 @@ export function sanitizeSave(raw: unknown, now = 0): SaveData {
     session: sanitizeSession(r.session),
     rescue: { date: isDate(asObject(r.rescue).date) ? (asObject(r.rescue).date as string) : '' },
   };
+  sanitizePresets(save, r, owned);
+  return save;
 }
 
 const count = (x: unknown, def = 0): number => (typeof x === 'number' && Number.isFinite(x) ? Math.min(1e9, Math.max(0, Math.floor(x))) : def);
@@ -170,9 +175,19 @@ export function campaignFoe(s: SaveData): Loadout {
   return isFirstFight(s) ? { ...l, hpScale: l.hpScale * FIRST_FIGHT_HP } : l;
 }
 
-/** a champion match; the first one is a single round whatever the mode says. Ghost matches do not use this. */
+/** best of five */
+export const ROUNDS_TO_WIN = 3;
+
+/** a match the player's presets are sent into, in lineup order */
+const lineupMatch = (s: SaveData, foes: Loadout[], seed: number, roundsToWin: number): MatchState =>
+  setRoundLineup(createMatch(playerLoadout(s), foes[0], seed, roundsToWin), presetLoadouts(s), [...s.lineup], foes);
+
+/** ranked and daily ghost matches: always best of five */
+export const ghostMatch = (s: SaveData, foe: Ghost, seed: number): MatchState => lineupMatch(s, ghostLineup(foe), seed, ROUNDS_TO_WIN);
+
+/** a champion match; the first one is a single round whatever the test switch says */
 export const campaignMatch = (s: SaveData, seed: number): MatchState =>
-  createMatch(playerLoadout(s), campaignFoe(s), seed, isFirstFight(s) || s.quick ? 1 : 3);
+  lineupMatch(s, [campaignFoe(s)], seed, isFirstFight(s) || s.quick ? 1 : ROUNDS_TO_WIN);
 
 /** the slot a part goes into when none is named */
 export const slotFor = (id: PartId, preferred?: SlotId): SlotId => {
@@ -190,6 +205,7 @@ export function equip(s: SaveData, id: PartId, preferred?: SlotId): boolean {
   else if (slot === 'weapon2') s.weapon2 = id as WeaponId;
   else if (slot === 'aura') s.aura = id as AuraId;
   else s.wall = id as WallId;
+  syncActive(s);
   return true;
 }
 
@@ -197,6 +213,7 @@ export function equip(s: SaveData, id: PartId, preferred?: SlotId): boolean {
 export function unequip(s: SaveData, slot: SlotId): boolean {
   if (slot === 'base' || slot === 'weapon1' || !s[slot]) return false;
   s[slot] = null;
+  syncActive(s);
   return true;
 }
 
@@ -259,9 +276,9 @@ function trackWinStreak(s: SaveData, won: boolean): WinStreak {
 
 export interface Reward { coins: number; unlockedStage: number | null; streak: WinStreak }
 
-export function applyMatchResult(s: SaveData, stage: number, won: boolean, sparks = 0): Reward {
+export function applyMatchResult(s: SaveData, stage: number, won: boolean, sparks = 0, aura: AuraId | null = s.aura): Reward {
   const base = won ? 60 + stage * 15 : 15;
-  const coins = Math.round(base * (s.aura === 'gold' ? 1.5 : 1)) + Math.min(SPARK_CAP, Math.max(0, Math.floor(sparks)));
+  const coins = Math.round(base * (aura === 'gold' ? 1.5 : 1)) + Math.min(SPARK_CAP, Math.max(0, Math.floor(sparks)));
   s.coins += coins;
   const streak = trackWinStreak(s, won);
   if (!won) {
@@ -280,11 +297,11 @@ export function applyMatchResult(s: SaveData, stage: number, won: boolean, spark
 export interface PvpReward { coins: number; delta: number; tierBefore: TierId; tierAfter: TierId; streak: WinStreak }
 
 /** a played ghost match: ranking and coins, the champion ladder is untouched */
-export function applyPvpResult(s: SaveData, foe: Ghost, won: boolean, sparks = 0): PvpReward {
+export function applyPvpResult(s: SaveData, foe: Ghost, won: boolean, sparks = 0, aura: AuraId | null = s.aura): PvpReward {
   const before = s.pvp;
   s.pvp = applyBattle(before, foe.rating, won);
   const base = won ? 60 + tierIndex(before.tier) * 10 : 15;
-  const coins = Math.round(base * (s.aura === 'gold' ? 1.5 : 1)) + Math.min(SPARK_CAP, Math.max(0, Math.floor(sparks)));
+  const coins = Math.round(base * (aura === 'gold' ? 1.5 : 1)) + Math.min(SPARK_CAP, Math.max(0, Math.floor(sparks)));
   s.coins += coins;
   trackPeak(s);
   return { coins, delta: s.pvp.rating - before.rating, tierBefore: before.tier, tierAfter: s.pvp.tier, streak: trackWinStreak(s, won) };

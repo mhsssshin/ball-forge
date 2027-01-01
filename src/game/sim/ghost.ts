@@ -16,7 +16,10 @@ export interface GhostBuild {
 export interface Ghost {
   playerId: string;
   nickname: string;
+  /** the main build, also the first of the lineup */
   build: GhostBuild;
+  /** the builds sent out over a match, in order; without it the ghost only has `build` */
+  lineup?: GhostBuild[];
   rating: number;
   wins: number;
   losses: number;
@@ -25,11 +28,15 @@ export interface Ghost {
 }
 
 export const NICK_MAX = 16;
+export const LINEUP_MAX = 5;
+
+/** drops control, bidi and zero-width characters and folds runs of space into one */
+export const stripInvisible = (v: string): string => v.replace(/[\u0000-\u001f\u007f-\u009f\u200b-\u200f\u2028-\u202e\u2066-\u2069\ufeff]/g, '').replace(/\s+/g, ' ').trim();
 
 /** strips control, bidi and zero-width characters; null when fewer than 2 characters remain */
 export function cleanNickname(v: unknown): string | null {
   if (typeof v !== 'string') return null;
-  const chars = Array.from(v.replace(/[\u0000-\u001f\u007f-\u009f\u200b-\u200f\u2028-\u202e\u2066-\u2069\ufeff]/g, '').replace(/\s+/g, ' ').trim()).slice(0, NICK_MAX);
+  const chars = Array.from(stripInvisible(v)).slice(0, NICK_MAX);
   const s = chars.join('').trim();
   return Array.from(s).length >= 2 ? s : null;
 }
@@ -58,17 +65,23 @@ export function sanitizeBuild(raw: unknown): GhostBuild | null {
 export function sanitizeGhost(raw: unknown): Ghost | null {
   if (!raw || typeof raw !== 'object') return null;
   const r = raw as Record<string, unknown>;
-  const build = sanitizeBuild(r.build_json);
+  // a row is either one build (older clients) or { lineup: [...] }
+  const raws = r.build_json && typeof r.build_json === 'object' ? (r.build_json as Record<string, unknown>).lineup : undefined;
+  const lineup = (Array.isArray(raws) ? raws : [r.build_json]).slice(0, LINEUP_MAX).map(sanitizeBuild).filter((b): b is GhostBuild => !!b);
+  const build = lineup[0];
   const nickname = cleanNickname(r.nickname);
   const playerId = typeof r.player_id === 'string' && r.player_id.length <= 64 ? r.player_id : '';
   if (!build || !nickname || !playerId) return null;
   const rating = clampRating(whole(r.rating, 1000, 0, 100000));
   const wins = whole(r.wins, 0, 0, 1_000_000), losses = whole(r.losses, 0, 0, 1_000_000);
   const held = TIERS[tierIndex(r.tier)].id;
-  return { playerId, nickname, build, rating, wins, losses, tier: resolveTier(held, { rating, wins, losses }), source: 'online' };
+  return { playerId, nickname, build, lineup, rating, wins, losses, tier: resolveTier(held, { rating, wins, losses }), source: 'online' };
 }
 
-export const ghostLoadout = (g: Ghost): Loadout => ({ ...g.build, levels: { ...g.build.levels }, hpScale: 1, dmgScale: 1 });
+const buildLoadout = (b: GhostBuild): Loadout => ({ ...b, levels: { ...b.levels }, hpScale: 1, dmgScale: 1 });
+export const ghostLoadout = (g: Ghost): Loadout => buildLoadout(g.build);
+/** what the ghost sends out over a match */
+export const ghostLineup = (g: Ghost): Loadout[] => (g.lineup?.length ? g.lineup : [g.build]).map(buildLoadout);
 
 type Row = [string, BaseId, WeaponId, WeaponId | null, AuraId | null, WallId | null, number, number, number, number];
 
@@ -106,14 +119,37 @@ const SEEDS: Row[] = [
   ['OldMasterOrb', 'iron', 'harpoon', 'blade', 'sanctuary', 'shockwave', 5, 1850, 66, 36],
 ];
 
-export const SEED_GHOSTS: readonly Ghost[] = SEEDS.map(([nickname, base, weapon1, weapon2, aura, wall, lv, rating, wins, losses], i) => ({
-  playerId: `seed-${i + 1}`,
-  nickname,
-  build: { base, weapon1, weapon2, aura, wall, levels: { base: lv, weapon1: lv, weapon2: lv, aura: lv, wall: lv } },
-  rating, wins, losses,
-  tier: resolveTier('bronze', { rating, wins, losses }),
-  source: 'seed' as const,
-}));
+const seedBuild = ([, base, weapon1, weapon2, aura, wall, lv]: Row): GhostBuild => ({ base, weapon1, weapon2, aura, wall, levels: { base: lv, weapon1: lv, weapon2: lv, aura: lv, wall: lv } });
+
+/**
+ * A second and third build: ball and first weapon of a neighbour by rating, its other parts only for the
+ * slots this ghost already fills, at this ghost's level, so the lineup stays about as strong.
+ */
+function variant(main: GhostBuild, other: GhostBuild): GhostBuild {
+  return {
+    base: other.base, weapon1: other.weapon1,
+    weapon2: main.weapon2 && (other.weapon2 ?? main.weapon2),
+    aura: main.aura && (other.aura ?? main.aura),
+    wall: main.wall && (other.wall ?? main.wall),
+    levels: { ...main.levels },
+  };
+}
+
+export const SEED_GHOSTS: readonly Ghost[] = SEEDS.map((row, i) => {
+  const [nickname, , , , , , , rating, wins, losses] = row;
+  const build = seedBuild(row);
+  // the two nearest rows: one each side, both on one side at the ends of the list
+  const near = i === 0 ? [1, 2] : i === SEEDS.length - 1 ? [i - 1, i - 2] : [i - 1, i + 1];
+  return {
+    playerId: `seed-${i + 1}`,
+    nickname,
+    build,
+    lineup: [build, ...near.map((k) => variant(build, seedBuild(SEEDS[k])))],
+    rating, wins, losses,
+    tier: resolveTier('bronze', { rating, wins, losses }),
+    source: 'seed' as const,
+  };
+});
 
 /** online ghosts first, padded with the built-in ones, without the player's own row */
 export function mergePool(online: readonly Ghost[], selfId = ''): Ghost[] {

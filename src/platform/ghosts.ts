@@ -7,7 +7,8 @@
  */
 import { GHOSTS_REMOTE } from '../config';
 import { cleanNickname, mergePool, sanitizeGhost, type Ghost, type GhostBuild } from '../game/sim/ghost';
-import type { SaveData } from '../game/sim/types';
+import { presetParts } from '../game/sim/presets';
+import type { PartId, SaveData } from '../game/sim/types';
 
 export const SUPABASE_URL = 'https://waevdbksckdgdnazmtkl.supabase.co';
 /** publishable key: meant to ship in the client, access is limited by row level security */
@@ -48,14 +49,17 @@ function makeUuid(random: () => number): string {
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
-/** the row this player publishes: the equipped four slots, base, levels and ranking */
+/**
+ * The row this player publishes: the lineup of presets with their part levels, and the ranking.
+ * The first build is also written flat, so that clients from before lineups still read the row.
+ */
 export function ghostRow(playerId: string, nickname: string, s: SaveData) {
-  const lv = (id: keyof SaveData['levels'] | null): number => (id && s.levels[id]) || 1;
-  const build: GhostBuild = {
-    base: s.base, weapon1: s.weapon1, weapon2: s.weapon2, aura: s.aura, wall: s.wall,
-    levels: { base: lv(s.base), weapon1: lv(s.weapon1), weapon2: lv(s.weapon2), aura: lv(s.aura), wall: lv(s.wall) },
-  };
-  return { player_id: playerId, nickname, build_json: build, rating: s.pvp.rating, wins: s.pvp.wins, losses: s.pvp.losses, tier: s.pvp.tier };
+  const lv = (id: PartId | null): number => (id && s.levels[id]) || 1;
+  const lineup: GhostBuild[] = s.lineup.map((i) => {
+    const p = presetParts(s, i);
+    return { ...p, levels: { base: lv(p.base), weapon1: lv(p.weapon1), weapon2: lv(p.weapon2), aura: lv(p.aura), wall: lv(p.wall) } };
+  });
+  return { player_id: playerId, nickname, build_json: { ...lineup[0], lineup }, rating: s.pvp.rating, wins: s.pvp.wins, losses: s.pvp.losses, tier: s.pvp.tier };
 }
 
 export function createGhostService(env: GhostEnv = {}) {
@@ -82,7 +86,7 @@ export function createGhostService(env: GhostEnv = {}) {
   let timer: ReturnType<typeof setTimeout> | undefined;
   let last: SaveData | null = null;
 
-  const toRows = (list: Ghost[]) => list.map((g) => ({ player_id: g.playerId, nickname: g.nickname, build_json: g.build, rating: g.rating, wins: g.wins, losses: g.losses, tier: g.tier }));
+  const toRows = (list: Ghost[]) => list.map((g) => ({ player_id: g.playerId, nickname: g.nickname, build_json: g.lineup ? { ...g.build, lineup: g.lineup } : g.build, rating: g.rating, wins: g.wins, losses: g.losses, tier: g.tier }));
   const store = (): void => {
     try { storage.setItem(GHOST_KEY, JSON.stringify({ playerId, nickname, snapshot, pool: toRows(online) })); }
     catch { /* private mode or quota */ }
