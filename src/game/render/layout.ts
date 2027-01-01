@@ -102,9 +102,9 @@ export function forgeLayout(v: View): ForgeLayout {
     const left = Math.min(230, Math.round(W * 0.29));
     const x = left + 16, w = W - x - 8;
     return {
-      title: r(8, 8, left * 0.36, 30),
-      profile: r(8 + left * 0.36 + 4, 8, left * 0.64 - 44, 30),
-      gear: r(left + 8 - 36, 8, 36, 30),
+      title: r(8, 8, left * 0.3, 30),
+      profile: r(8 + left * 0.3 + 2, 8, left * 0.7 - 34, 30),
+      gear: r(left + 8 - 30, 8, 30, 30),
       preview: r(8, 42, left, H - 154),
       wallet: r(8, H - 106, left, 42),
       box: r(8, H - 58, left * 0.6 - 3, 50),

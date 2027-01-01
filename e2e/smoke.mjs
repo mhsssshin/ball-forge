@@ -70,7 +70,8 @@ async function checkText(page, tag) {
 
 for (const [w, h, touch] of pass === 'daily' ? [] : picked) {
   const tag = `${w}x${h}`;
-  const context = await browser.newContext({ viewport: { width: w, height: h }, hasTouch: touch });
+  // the language follows the browser: this pass expects the English screens
+  const context = await browser.newContext({ viewport: { width: w, height: h }, hasTouch: touch, locale: 'en-US' });
   const uploads = [];
   await context.route('https://*.supabase.co/**', (route) => {
     const req = route.request();
@@ -284,6 +285,20 @@ for (const [w, h, touch] of pass === 'daily' ? [] : picked) {
   await check('8-forge-wall');
   await tap('back');
   await check('9-battle');
+  await expectWidgets('9-battle', ['gear']);
+
+  // settings: a volume step on the slider, mute and back, then close (the language switch is not
+  // exercised here because this test forbids Korean on the canvas)
+  await tap('gear');
+  await check('9-settings');
+  await expectWidgets('9-settings', ['lang-en', 'lang-ko', 'volume', 'mute', 'settings-close']);
+  // the slider is a drag area, not a button: press its middle
+  const slider = await page.evaluate(() => window.__bf.widgets.find((x) => x.id === 'volume'));
+  const [sx, sy] = await point(slider.x + slider.w / 2, slider.y + slider.h / 2);
+  if (touch) await page.touchscreen.tap(sx, sy); else await page.mouse.click(sx, sy);
+  await page.waitForTimeout(100);
+  if ((await page.evaluate(() => window.__bf.save.sfxVol)) !== 50) failures.push(`${tag} volume slider did not set 50`);
+  await tap('settings-close');
 
   // profile and nickname, from the workshop
   await tap('forge');
@@ -395,7 +410,7 @@ const day1 = Date.parse('2026-12-31T12:00:00+09:00');
 const strong = { v: 2, base: 'iron', weapon1: 'scythe', weapon2: 'plasma', aura: 'resonance', wall: 'shards', owned: ['scythe', 'plasma', 'resonance', 'shards'], levels: { iron: 5, scythe: 5, plasma: 5, resonance: 5, shards: 5 }, onboarded: true, firstBox: true, wins: 5, unlocked: 5, stage: 5, seed: 7, quick: true, checkin: { date: '2026-12-30', streak: 2 }, winStreak: 2 };
 for (const [w, h, touch] of pass === 'main' ? [] : picked) {
   const tag = `daily ${w}x${h}`;
-  const context = await browser.newContext({ viewport: { width: w, height: h }, hasTouch: touch });
+  const context = await browser.newContext({ viewport: { width: w, height: h }, hasTouch: touch, locale: 'en-US' });
   await context.route('https://*.supabase.co/**', (route) => route.fulfill({ status: 200, headers: { 'access-control-allow-origin': '*', 'access-control-allow-headers': '*' }, contentType: 'application/json', body: route.request().method() === 'GET' ? '[]' : '' }));
   context.on('request', (r) => { if (/^https?:/.test(r.url()) && new URL(r.url()).hostname !== 'localhost') failures.push(`${tag}: request to ${r.url()}`); });
   // added once: a reload keeps what the game wrote

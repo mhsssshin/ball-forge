@@ -341,8 +341,14 @@ export function drawForge(c: C, v: View, ui: Ui, app: App, t: number): void {
   ui.region('title', L.title);
   outlined(c, TEXT.forgeTitle, L.title.x + L.title.w / 2, L.title.y + L.title.h / 2, 20, '#ffd23f', L.title.w);
   ui.button(c, 'profile', L.profile, '', () => app.openProfile(), { fill: '#43336b' });
-  drawTierBadge(c, s.pvp.tier, L.profile.x + 17, L.profile.y + 13, 9);
-  outlined(c, app.nickname, L.profile.x + 29, L.profile.y + 13, FONT.label, tierDef(s.pvp.tier).color, L.profile.w - 33, 'left');
+  // beside the gear the chip is narrow: the badge goes first, then the end of a long name
+  c.font = `bold ${FONT.label}px Arial, system-ui, sans-serif`;
+  const badge = c.measureText(app.nickname).width <= L.profile.w - 33;
+  if (badge) drawTierBadge(c, s.pvp.tier, L.profile.x + 17, L.profile.y + 13, 9);
+  const nameX = badge ? 29 : 7, nameW = L.profile.w - nameX - (badge ? 4 : 7);
+  let name = app.nickname;
+  while (name.length > 1 && c.measureText(name === app.nickname ? name : `${name}…`).width > nameW) name = name.slice(0, -1);
+  outlined(c, name === app.nickname ? name : `${name}…`, L.profile.x + nameX, L.profile.y + 13, FONT.label, tierDef(s.pvp.tier).color, nameW, 'left');
   gearButton(c, ui, 'gear', L.gear, () => app.openSettings());
   ui.region('preview', L.preview);
   preview(c, L.preview, s, t, v.landscape);
