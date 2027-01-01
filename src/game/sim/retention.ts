@@ -3,7 +3,7 @@
  * Pure; the time is always passed in and days turn over at midnight Korea time (see season.ts).
  */
 import { CHAMPIONS } from './data';
-import { BOX_COST, canOpenBox } from './meta';
+import { BOX_COST, canOpenBox, openBox, type BoxResult } from './meta';
 import { K_PVP, tierGap, type TierId } from './rank';
 import { dateKey } from './season';
 import type { SaveData } from './types';
@@ -92,6 +92,47 @@ export interface ReturnTeaser {
   /** what the day after pays if no day is missed */
   tomorrow: CheckinReward;
   unlock: NextUnlock;
+}
+
+export interface Milestone { min: number; coins: number; scrap: number; boxes: number }
+
+/** rewards for the play time of one KST day */
+export const MILESTONES: readonly Milestone[] = [
+  { min: 2, coins: 40, scrap: 0, boxes: 0 },
+  { min: 5, coins: 0, scrap: 0, boxes: 1 },
+  { min: 8, coins: 0, scrap: 15, boxes: 0 },
+  { min: 10, coins: 80, scrap: 0, boxes: 0 },
+  { min: 12, coins: 0, scrap: 0, boxes: 1 },
+];
+
+/** a later day starts from zero; an earlier one (clock set back) keeps today's record */
+export function rollSession(s: SaveData, now: number): void {
+  const today = dateKey(now);
+  if (today > s.session.date) s.session = { date: today, playSec: 0, claimed: [] };
+}
+
+export interface MilestoneReward extends Milestone { box: BoxResult | null }
+
+/** records `playSec` as today's total and pays every milestone it reaches, each once a day */
+export function claimMilestone(s: SaveData, now: number, playSec: number): MilestoneReward[] {
+  rollSession(s, now);
+  s.session.playSec = Math.max(s.session.playSec, playSec);
+  const paid: MilestoneReward[] = [];
+  for (const m of MILESTONES) {
+    if (s.session.playSec < m.min * 60 || s.session.claimed.includes(m.min)) continue;
+    s.session.claimed.push(m.min);
+    s.coins += m.coins;
+    s.scrap += m.scrap;
+    paid.push({ ...m, box: m.boxes ? openBox(s, true) : null });
+  }
+  return paid;
+}
+
+/** the next unpaid milestone and how far the day is toward it; null once all are paid */
+export function nextMilestone(s: SaveData, now: number): { next: Milestone; ratio: number } | null {
+  const same = dateKey(now) <= s.session.date;
+  const next = MILESTONES.find((m) => !same || !s.session.claimed.includes(m.min));
+  return next ? { next, ratio: same ? Math.min(1, s.session.playSec / (next.min * 60)) : 0 } : null;
 }
 
 /** everything the home card says */

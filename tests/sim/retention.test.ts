@@ -3,10 +3,10 @@ import { describe, expect, it } from 'vitest';
 import { computeView, battleLayout, introCards, overlaps } from '../../src/game/render/layout';
 import { unlockText, winStreakText } from '../../src/game/render/strings';
 import { SEED_GHOSTS } from '../../src/game/sim/ghost';
-import { BOX_COST, WIN_STREAK_BONUS, applyMatchResult, applyPvpResult, campaignMatch, defaultSave, sanitizeSave } from '../../src/game/sim/meta';
+import { BOX_COST, WIN_STREAK_BONUS, applyMatchResult, applyPvpResult, campaignMatch, defaultSave, openBox, sanitizeSave } from '../../src/game/sim/meta';
 import { runMatch } from '../../src/game/sim/match';
 import { hashSim } from '../../src/game/sim/physics';
-import { CHECKIN_REWARDS, canCheckin, checkinPrize, claimCheckin, isMilestone, nextReturnTeaser, nextUnlock } from '../../src/game/sim/retention';
+import { CHECKIN_REWARDS, canCheckin, checkinPrize, claimCheckin, claimMilestone, isMilestone,nextReturnTeaser, nextUnlock } from '../../src/game/sim/retention';
 import { applyDailyResult } from '../../src/game/sim/season';
 import type { SaveData } from '../../src/game/sim/types';
 
@@ -16,6 +16,57 @@ const NOON = kst('2026-12-29T12:00:00');
 const reload = (s: SaveData, now: number): SaveData => sanitizeSave(JSON.parse(JSON.stringify(s)), now);
 /** a player past the first free crate */
 const veteran = (over: Partial<SaveData> = {}): SaveData => ({ ...defaultSave(NOON), firstBox: true, wins: 5, unlocked: 4, stage: 4, ...over });
+
+describe('play time milestones', () => {
+  const at = (s: SaveData, sec: number, now = NOON) => claimMilestone(s, now, sec);
+
+  it('pays 2, 5, 8, 10 and 12 minutes exactly once each', () => {
+    const s = veteran();
+    const coins = s.coins, scrap = s.scrap;
+    expect(at(s, 119)).toEqual([]);
+    expect(at(s, 120).map((m) => m.min)).toEqual([2]);
+    expect(s.coins).toBe(coins + 40);
+    expect(at(s, 720).map((m) => m.min)).toEqual([5, 8, 10, 12]);
+    expect(s.coins).toBe(coins + 120);
+    expect(s.scrap).toBeGreaterThanOrEqual(scrap + 15);
+  });
+
+  it('never pays again on the same day, even after a reload', () => {
+    const s = veteran();
+    at(s, 800);
+    const again = reload(s, NOON);
+    const coins = again.coins;
+    expect(at(again, 900)).toEqual([]);
+    expect(again.coins).toBe(coins);
+  });
+
+  it('keeps the time across a reload', () => {
+    const s = veteran();
+    at(s, 100);
+    expect(reload(s, NOON).session.playSec).toBe(100);
+  });
+
+  it('starts over on the next KST day', () => {
+    const s = veteran();
+    at(s, 800);
+    expect(at(s, 120, NOON + DAY).map((m) => m.min)).toEqual([2]);
+    expect(s.session.claimed).toEqual([2]);
+  });
+
+  it('ignores a clock set back', () => {
+    const s = veteran();
+    at(s, 130);
+    expect(at(s, 130, NOON - DAY)).toEqual([]);
+  });
+
+  it('opens crates like a free crate: counted and deterministic', () => {
+    const a = veteran(), b = veteran();
+    const ra = at(a, 300), rb = at(b, 300);
+    expect(ra[1].box).toEqual(openBox(veteran(), true));
+    expect(ra).toEqual(rb);
+    expect(a.boxesOpened).toBe(veteran().boxesOpened + 1);
+  });
+});
 
 describe('daily check-in', () => {
   it('has the agreed amounts', () => {

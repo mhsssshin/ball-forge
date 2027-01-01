@@ -177,6 +177,8 @@ export interface SaveData {
   checkin: { date: string; streak: number };
   /** champion and ranked matches won in a row */
   winStreak: number;
+  /** play time of one KST day and the milestones (minutes) already paid */
+  session: { date: string; playSec: number; claimed: number[] };
 }
 
 export interface OfflineReport {

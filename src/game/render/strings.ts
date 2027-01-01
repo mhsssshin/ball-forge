@@ -87,6 +87,14 @@ export const TEXT = {
   winStreakPaid: (n: number, coins: number): string => `Win streak ×${n} · +${coins} bonus coins!`,
   winStreakNext: (n: number, coins: number): string => `Win streak ×${n} · next win +${coins} coins`,
 
+  // play time milestones
+  milestone: (min: number, reward: string): string => `Play ${min} min · ${reward}`,
+  milestoneDone: 'All play rewards claimed today',
+  milestonePop: (min: number): string => `${min} MIN REWARD!`,
+  rewardCoins: (n: number): string => `+${n} coins`,
+  rewardScrap: (n: number): string => `+${n} scrap`,
+  rewardCrate: '+1 crate',
+
   // forge
   forgeTitle: 'FORGE',
   wallet: (coins: number, scrap: number): string => `Coins ${coins} · Scrap ${scrap}`,
@@ -187,6 +195,9 @@ export function winStreakText(w: WinStreak): string {
   const next = winStreakBonus(w.count + 1);
   return next ? TEXT.winStreakNext(w.count, next) : TEXT.winStreak(w.count);
 }
+
+export const rewardText = (m: { coins: number; scrap: number; boxes: number }): string =>
+  m.boxes ? TEXT.rewardCrate : m.scrap ? TEXT.rewardScrap(m.scrap) : TEXT.rewardCoins(m.coins);
 
 /** what is still missing for the next tier */
 export function gapText(rank: RankState): string {

@@ -30,6 +30,7 @@ export function defaultSave(now = 0): SaveData {
     muted: false, quick: false, lastSeen: now, pvp: defaultRank(), pending: null,
     season: { id: '', peakRating: START_RATING, peakTier: 'bronze', last: null }, daily: { date: '', cleared: false },
     checkin: { date: '', streak: 0 }, winStreak: 0,
+    session: { date: '', playSec: 0, claimed: [] },
   };
 }
 
@@ -77,6 +78,7 @@ export function sanitizeSave(raw: unknown, now = 0): SaveData {
     daily: sanitizeDaily(r.daily),
     checkin: sanitizeCheckin(r.checkin),
     winStreak: count(r.winStreak),
+    session: sanitizeSession(r.session),
   };
 }
 
@@ -120,6 +122,14 @@ function isDate(v: unknown): v is string {
 function sanitizeCheckin(raw: unknown): SaveData['checkin'] {
   const r = asObject(raw);
   return isDate(r.date) ? { date: r.date, streak: Math.max(1, count(r.streak, 1)) } : { date: '', streak: 0 };
+}
+
+function sanitizeSession(raw: unknown): SaveData['session'] {
+  const r = asObject(raw);
+  if (!isDate(r.date)) return { date: '', playSec: 0, claimed: [] };
+  const playSec = typeof r.playSec === 'number' && Number.isFinite(r.playSec) ? Math.min(86400, Math.max(0, r.playSec)) : 0;
+  const claimed = Array.isArray(r.claimed) ? [...new Set(r.claimed.filter((n): n is number => typeof n === 'number' && Number.isFinite(n)))] : [];
+  return { date: r.date, playSec, claimed };
 }
 
 function sanitizeReport(raw: unknown): OfflineReport | null {

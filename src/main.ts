@@ -6,16 +6,16 @@ import { CARD_GAP, CARD_H, abilityCells, battleLayout,computeView, forgeLayout, 
 import { drawScene } from './game/render/scene';
 import { circle, ink, poly } from './game/render/shapes';
 import { tierFrame } from './game/render/pvpArt';
-import { TEXT } from './game/render/strings';
-import { AUTO_FIGHT_SECONDS, CLAIM_SECONDS, SPIN_SECONDS, drawBattleHud, drawCheckinCard, drawDailyCard, drawForge, drawGhostNotice, drawModal, drawTierCard, idsFor, reelPos, type App, type Modal } from './game/render/screens';
-import { Ui } from './game/render/ui';
+import { TEXT, rewardText } from './game/render/strings';
+import { AUTO_FIGHT_SECONDS, CLAIM_SECONDS, SPIN_SECONDS, drawBattleHud, drawCheckinCard, drawDailyCard, drawMilestoneChip, drawForge, drawGhostNotice, drawModal, drawTierCard, idsFor, reelPos, type App, type Modal } from './game/render/screens';
+import { Ui, box } from './game/render/ui';
 import { categoryOf, partDef } from './game/sim/data';
 import { ghostLoadout, pickGhost, type Ghost } from './game/sim/ghost';
 import { AIM_TICKS, createMatch, intervene, launch, stepMatch } from './game/sim/match';
 import { applyDailyResult, dailyCleared, dailyGhost, dateKey, rollSeason } from './game/sim/season';
 import { applyMatchResult, applyPvpResult, campaignMatch, claimOffline, equip, openBox,playerLoadout, slotFor, unequip, upgrade } from './game/sim/meta';
 import { ARENA, cooldown01, hashSim } from './game/sim/physics';
-import { canCheckin, claimCheckin, nextReturnTeaser } from './game/sim/retention';
+import { canCheckin, claimCheckin, claimMilestone, nextReturnTeaser, rollSession, type MilestoneReward } from './game/sim/retention';
 import { makeRng } from './game/sim/rng';
 import type { MatchState, PartId, SimEvent, SlotId } from './game/sim/types';
 import { platform } from './platform/crazygames';
@@ -499,7 +499,11 @@ function render(): void {
       drawTierCard(c, ui, cards.tier, app);
       drawDailyCard(c, ui, cards.daily, app, clock);
       drawCheckinCard(c, ui, cards.checkin, app, clock);
-      outlined(c, TEXT.title, a.x + a.w / 2, cards.title.y + cards.title.h / 2 + 2, 36, '#ffd23f', a.w - 16);
+      // the chip shares the title block; on the smallest arena the title shrinks to make room
+      const th = cards.title.h - 18;
+      outlined(c, TEXT.title, a.x + a.w / 2, cards.title.y + th / 2 + 2, Math.min(36, th + 1), '#ffd23f', a.w - 96);
+      const cw = Math.min(a.w - 100, 260);
+      drawMilestoneChip(c, ui, { x: a.x + (a.w - cw) / 2, y: cards.title.y + cards.title.h - 17, w: cw, h: 16 }, app);
       const pulse = 1 + Math.sin(clock * 6) * 0.04;
       const f = cards.fight, w = f.w * pulse, h = f.h * pulse;
       ui.button(c, 'fight', { x: f.x + (f.w - w) / 2, y: f.y + (f.h - h) / 2, w, h }, TEXT.fight, () => app.fight(), { size: 34, fill: '#e2452f' });
@@ -509,12 +513,43 @@ function render(): void {
     if (banner.t > 0) outlined(c, banner.text, a.x + a.w / 2, a.y + a.h * 0.28, 30, '#ffd23f', a.w - 16);
   }
   drawModal(c, view, ui, app, clock);
+  drawPop(c);
   c.restore();
 }
 
 let lastTime = 0;
 let acc = 0;
 let sinceSave = 0;
+
+/** milestones waiting to be announced, one after another */
+const pops: { r: MilestoneReward; t: number }[] = [];
+const POP_SHOW_SEC = 2.4;
+
+/** play time: the fight itself and the result and crate dialogs; waiting and hidden tabs do not count */
+function accrue(dt: number): void {
+  if (paused || document.hidden) return;
+  const kind = app.modal?.kind;
+  const fighting = screen === 'battle' && !app.intro && !app.modal && app.match.phase === 'clash';
+  if (!fighting && kind !== 'result' && kind !== 'box') return;
+  const now = Date.now();
+  rollSession(save, now);
+  const paid = claimMilestone(save, now, save.session.playSec + dt);
+  if (!paid.length) return;
+  for (const r of paid) pops.push({ r, t: POP_SHOW_SEC });
+  persist();
+  play('upgrade');
+  platform.happytime();
+}
+
+function drawPop(c: CanvasRenderingContext2D): void {
+  const p = pops[0];
+  if (!p) return;
+  const w = Math.min(300, view.W - 24), x = (view.W - w) / 2;
+  const y = -64 + 72 * Math.min(1, (POP_SHOW_SEC - p.t) * 6, p.t * 4);
+  box(c, { x, y, w, h: 56 }, '#2f8a6a', 14, 4);
+  outlined(c, TEXT.milestonePop(p.r.min), view.W / 2, y + 18, 18, '#ffd23f', w - 16);
+  outlined(c, p.r.box ? `${rewardText(p.r)} · ${partDef(p.r.box.id).name}` : rewardText(p.r), view.W / 2, y + 40, 14, '#fff', w - 16);
+}
 
 /** everything that moves with time, without drawing it */
 function advance(dt: number): void {
@@ -524,6 +559,8 @@ function advance(dt: number): void {
   if (acc > DT) acc = 0;
   if (fx.hitstop <= 0) fx.update(dt);
   banner.t = Math.max(0, banner.t - dt);
+  accrue(dt);
+  if (pops[0] && (pops[0].t -= dt) <= 0) pops.shift();
   if (app.claim && (app.claim.t -= dt) <= 0) app.claim = null;
   spin(dt);
   showReport();

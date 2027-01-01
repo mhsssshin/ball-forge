@@ -3,7 +3,7 @@ import { AURA_IDS, BASES, BASE_IDS, CHAMPIONS, MAX_LEVEL, WALL_IDS, WEAPON_IDS, 
 import type { Ghost } from '../sim/ghost';
 import { BOX_COST, canOpenBox, isFirstFight, levelOf, playerLoadout, upgradeCost, type BoxResult, type OfflineReport, type PvpReward, type WinStreak } from '../sim/meta';
 import { tierDef, tierIndex, type TierId } from '../sim/rank';
-import { nextReturnTeaser } from '../sim/retention';
+import { nextMilestone, nextReturnTeaser } from '../sim/retention';
 import { dailyCleared, dailyGhost, dateKey, seasonDaysLeft, seasonId, type DailyReward } from '../sim/season';
 import { cooldown01, maxHpOf } from '../sim/physics';
 import type { MatchState, PartId, SaveData, SimState, SlotId, Team } from '../sim/types';
@@ -14,7 +14,7 @@ import { drawPartIcon } from './icons';
 import { abilityCells, battleLayout, forgeLayout,gridCards, modalLayout, type Rect, type View } from './layout';
 import { drawMiniBall, drawRankGauge, drawReel, drawTierBadge, tierFrame } from './pvpArt';
 import { INK, circle, ink } from './shapes';
-import { CATEGORY_LABELS, SLOT_LABELS, TEXT, unlockText, winStreakText } from './strings';
+import { CATEGORY_LABELS, SLOT_LABELS, TEXT, rewardText, unlockText, winStreakText } from './strings';
 import { box, type Ui } from './ui';
 import { drawWallIcon } from './wallArt';
 import { drawWeapon } from './weaponArt';
@@ -181,6 +181,13 @@ export function drawBattleHud(c: C, v: View, ui: Ui, app: App, fx: Fx): void {
   const value = foe ? `R ${foe.rating}` : `${save.stage}/${CHAMPIONS.length}`;
   if (L.stage.w < 130) { outlined(c, title, sx, sy - 8, FONT.label, '#fff', L.stage.w - 6); outlined(c, value, sx, sy + 9, 17, '#ffd23f', L.stage.w - 6); }
   else outlined(c, `${title} ${value}`, sx, sy, 18, '#ffd23f', L.stage.w - 10);
+  // goal bar along the bottom of the stage box: how close the next play time reward is
+  const goal = nextMilestone(save, app.now);
+  if (goal) {
+    const bw = L.stage.w - 16, by = L.stage.y + L.stage.h - 10;
+    c.fillStyle = INK; c.fillRect(L.stage.x + 8, by, bw, 4);
+    c.fillStyle = '#5dffb0'; c.fillRect(L.stage.x + 8, by, bw * goal.ratio, 4);
+  }
   ui.button(c, 'mode', L.mode, save.quick || first ? TEXT.quick : TEXT.bestOf3, () => app.toggleMode(), { size: 16, disabled: locked || !!foe || first, fill: '#3f6a9a' });
   ui.button(c, 'pvp', L.pvp, TEXT.pvp, () => app.openPvp(), { size: 24, disabled: ranked, fill: '#8a3fc4', sub: `R ${save.pvp.rating}` });
   ui.button(c, 'forge', L.forge, TEXT.forge, () => app.openForge(), { size: 20, disabled: ranked, fill: '#d0662c', sub: canOpenBox(save) ? TEXT.crateReady : undefined });
@@ -214,6 +221,15 @@ export function drawDailyCard(c: C, ui: Ui, r: Rect, app: App, t: number): void 
   const x = r.x + 56, w = r.w - 64;
   outlined(c, `${TEXT.daily} · ${g.nickname}`, x, r.y + 13, 14, '#fff', w, 'left');
   outlined(c, `${tierDef(g.tier).name} · R ${g.rating} · ${done ? TEXT.dailyDone : TEXT.dailyPrize}`, x, r.y + 29, FONT.label, '#ffe9a8', w, 'left');
+}
+
+/** one line: the next play time reward, with a bar that fills toward it */
+export function drawMilestoneChip(c: C, ui: Ui, r: Rect, app: App, layer = 0): void {
+  ui.region('milestone', r, layer);
+  const m = nextMilestone(app.save, app.now);
+  box(c, r, '#1b1430', 8, 2);
+  if (m && m.ratio > 0) { c.fillStyle = '#2f8a6a'; c.fillRect(r.x + 2, r.y + 2, (r.w - 4) * m.ratio, r.h - 4); }
+  outlined(c, m ? TEXT.milestone(m.next.min, rewardText(m.next)) : TEXT.milestoneDone, r.x + r.w / 2, r.y + r.h / 2 + 0.5, FONT.label, '#ffe9a8', r.w - 8);
 }
 
 /** seconds the paid amount stays on the card after a claim */
@@ -386,7 +402,9 @@ export function drawModal(c: C, v: View, ui: Ui, app: App, t: number): void {
   if (!m) return;
   const streakLine = m.kind === 'result' && m.streak ? winStreakText(m.streak) : '';
   // the win streak gets a line of its own, only when there is one
-  const L = modalLayout(v, (m.kind === 'offline' ? 372 : m.kind === 'result' && m.pvp ? 340 : m.kind === 'roulette' || m.kind === 'profile' ? 376 : 300) + (streakLine ? 20 : 0));
+  // results carry the play time chip on a line above the buttons
+  const chip = m.kind === 'result' ? 22 : 0;
+  const L = modalLayout(v, (m.kind === 'offline' ? 372 : m.kind === 'result' && m.pvp ? 340 : m.kind === 'roulette' || m.kind === 'profile' ? 376 : 300) + (streakLine ? 20 : 0) + chip);
   const s = app.save;
   c.fillStyle = '#0b0712bb';
   c.fillRect(0, 0, v.W, v.H);
@@ -395,6 +413,7 @@ export function drawModal(c: C, v: View, ui: Ui, app: App, t: number): void {
   const cx = L.panel.x + L.panel.w / 2, y = L.panel.y, w = L.panel.w - 24;
   const [main, left, right] = L.buttons;
   const wide = { x: left.x, y: left.y, w: right.x + right.w - left.x, h: left.h };
+  if (chip) drawMilestoneChip(c, ui, { x: main.x, y: main.y - 22, w: main.w, h: 18 }, app, 1);
   if (m.kind === 'roulette') {
     const locked = m.lock >= 0;
     outlined(c, locked ? TEXT.locking : TEXT.searching, cx, y + 30, locked ? 32 * (1 + Math.max(0, 0.2 - m.lock)) : 22, locked ? '#ffd23f' : '#fff', w);
