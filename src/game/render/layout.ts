@@ -79,14 +79,35 @@ export function abilityCells(panel: Rect): Rect[] {
 /** the settings button in the top right corner of the home screen arena */
 export const homeGear = (a: Rect): Rect => r(a.x + a.w - 40, a.y + 4, 32, 32);
 
-/** the settings dialog: language pair, volume track, mute and close */
-export function settingsLayout(v: View): { panel: Rect; lang: Rect[]; slider: Rect; mute: Rect; close: Rect } {
-  const { panel } = modalLayout(v, 330);
+/** the settings dialog: language pair, volume track, mute, the one-round test switch and close */
+export function settingsLayout(v: View): { panel: Rect; lang: Rect[]; slider: Rect; mute: Rect; test: Rect; close: Rect } {
+  const { panel } = modalLayout(v, 384);
   const x = panel.x + 16, w = panel.w - 32, y = panel.y;
-  return { panel, lang: row(2, x, y + 74, w, 50), slider: r(x, y + 154, w, 44), mute: r(x, y + 208, w, 48), close: r(x, y + 264, w, 50) };
+  return { panel, lang: row(2, x, y + 74, w, 50), slider: r(x, y + 154, w, 44), mute: r(x, y + 208, w, 48), test: r(x, y + 262, w, 48), close: r(x, y + 320, w, 50) };
 }
 
-export interface ForgeLayout { title: Rect; profile: Rect; gear: Rect; wallet: Rect; preview: Rect; slots: Rect[]; tabs: Rect[]; grid: Rect; cols: number; info: Rect; upScrap: Rect; upCoins: Rect; box: Rect; pvp: Rect; back: Rect }
+/** the preset chips of the forge: one per preset, then "+" while there is room, then the pencil */
+export function presetChips(bar: Rect, count: number): { chips: Rect[]; add: Rect | null; edit: Rect } {
+  const gap = 4, side = 34;
+  const add = count < 5;
+  const fixed = (add ? 2 : 1) * (side + gap);
+  const w = Math.min(112, (bar.w - fixed - (count - 1) * gap) / count);
+  const chips = Array.from({ length: count }, (_, i) => r(bar.x + i * (w + gap), bar.y, w, bar.h));
+  const after = bar.x + count * (w + gap);
+  return { chips, add: add ? r(after, bar.y, side, bar.h) : null, edit: r(bar.x + bar.w - side, bar.y, side, bar.h) };
+}
+
+/** the preset choice during the countdown, across the top of the arena */
+export function presetStrip(a: Rect, count: number): Rect[] {
+  const gap = 4;
+  const w = Math.min(112, (a.w - 12 - (count - 1) * gap) / count);
+  const x = a.x + (a.w - count * w - (count - 1) * gap) / 2;
+  return Array.from({ length: count }, (_, i) => r(x + i * (w + gap), a.y + 6, w, 48));
+}
+/** height of the arena's top band that the strip takes */
+export const STRIP_BAND = 58;
+
+export interface ForgeLayout { chips: Rect; title: Rect; profile: Rect; gear: Rect; wallet: Rect; preview: Rect; slots: Rect[]; tabs: Rect[]; grid: Rect; cols: number; info: Rect; upScrap: Rect; upCoins: Rect; box: Rect; pvp: Rect; back: Rect }
 
 export const CARD_H = 76;
 export const CARD_GAP = 6;
@@ -105,7 +126,8 @@ export function forgeLayout(v: View): ForgeLayout {
       title: r(8, 8, left * 0.3, 30),
       profile: r(8 + left * 0.3 + 2, 8, left * 0.7 - 34, 30),
       gear: r(left + 8 - 30, 8, 30, 30),
-      preview: r(8, 42, left, H - 154),
+      chips: r(8, 42, left, 36),
+      preview: r(8, 80, left, H - 192),
       wallet: r(8, H - 106, left, 42),
       box: r(8, H - 58, left * 0.6 - 3, 50),
       pvp: r(8 + left * 0.6 + 3, H - 58, left * 0.4 - 3, 50),
@@ -120,16 +142,17 @@ export function forgeLayout(v: View): ForgeLayout {
     };
   }
   // the preview and, on a line of its own under it, the wallet
-  const band = Math.max(138, Math.round((H - 660) * 0.4) + 104);
+  const band = Math.max(112, Math.round((H - 660) * 0.4) + 80);
   const ph = band - 34;
-  const sy = 36 + band + 6;
+  const sy = 76 + band + 6;
   const gy = sy + 62 + 44;
   return {
     title: r(8, 4, W - 186, 30),
     profile: r(W - 172, 4, 124, 30),
     gear: r(W - 44, 4, 36, 30),
-    preview: r(8, 36, W - 16, ph),
-    wallet: r(8, 36 + ph + 7, W - 16, 26),
+    chips: r(8, 38, W - 16, 36),
+    preview: r(8, 76, W - 16, ph),
+    wallet: r(8, 76 + ph + 7, W - 16, 26),
     slots: row(5, 8, sy, W - 16, 62),
     tabs: row(3, 8, sy + 66, W - 16, 40),
     grid: r(8, gy + 4, W - 16, H - gy - 4 - 176),

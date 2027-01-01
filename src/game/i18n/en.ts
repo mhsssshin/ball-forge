@@ -19,6 +19,8 @@ export const PAGE = {
   failTitle: 'The game could not load',
   reload: 'Reload',
   reset: 'Reset save and start',
+  presetPlaceholder: 'Preset name (1–12)',
+  presetNote: 'Up to 12 characters. Some words are not allowed.',
 };
 
 const sign = (n: number): string => (n >= 0 ? `+${n}` : String(n));
@@ -36,8 +38,25 @@ export const TEXT = {
   wins: 'WINS',
   stage: 'STAGE',
   pvp: 'PvP',
-  quick: 'QUICK 1 ROUND',
-  bestOf3: 'BEST OF 3',
+  quick: '1 ROUND',
+  bestOf5: 'BEST OF 5',
+  roundNo: (n: number): string => `ROUND ${n}`,
+  roundTest: (on: boolean): string => `1-ROUND TEST: ${on ? 'ON' : 'OFF'}`,
+
+  // presets, the round strip and the per-round result
+  presetTitle: (label: string): string => `PRESET ${label}`,
+  presetNew: 'NEW PRESET',
+  presetCopy: 'COPY CURRENT BUILD',
+  presetFresh: 'START FRESH',
+  presetRename: 'RENAME',
+  presetDelete: 'DELETE',
+  presetDeleteSure: 'TAP AGAIN: DELETE',
+  presetOrder: 'SEND ORDER · tap two to swap',
+  presetSpent: 'SPENT',
+  presetUses: (used: number): string => `used ${used}`,
+  winMark: 'W',
+  lossMark: 'L',
+  presetRecord: (label: string, wins: number, losses: number): string => `${label} ${wins}W${losses}L`,
   forge: 'FORGE',
   crateReady: 'CRATE READY!',
   sound: 'SOUND',

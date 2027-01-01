@@ -1,17 +1,18 @@
 /** battle HUD, forge (workshop) and the dialogs; reads app state and reports taps through `App` */
 import { AURA_IDS, BASE_IDS, CHAMPIONS, MAX_LEVEL, WALL_IDS, WEAPON_IDS, categoryOf, champion, partDef, type Category } from '../sim/data';
 import type { Ghost } from '../sim/ghost';
-import { BOX_COST, canOpenBox, isFirstFight, levelOf, playerLoadout, upgradeCost, type BoxResult, type OfflineReport, type PvpReward, type WinStreak } from '../sim/meta';
+import { BOX_COST, canOpenBox, levelOf, playerLoadout, upgradeCost, type BoxResult, type OfflineReport, type PvpReward, type WinStreak } from '../sim/meta';
 import { tierDef, tierIndex, type TierId } from '../sim/rank';
 import { nextMilestone, nextReturnTeaser } from '../sim/retention';
 import { dailyCleared, dailyGhost, dateKey, seasonDaysLeft, seasonId, type DailyReward } from '../sim/season';
 import { cooldown01, maxHpOf } from '../sim/physics';
-import type { MatchState, PartId, SaveData, SimState, SlotId, Team } from '../sim/types';
+import type { MatchState, PartId, RoundEntry, SaveData, SimState, SlotId, Team } from '../sim/types';
+import { drawPresetChips, drawPresetModal, drawRoundResult, stripShown } from './presetArt';
 import { IDLE_AURA, drawAura } from './auraArt';
 import { drawBall } from './balls';
 import { ABILITY_SLOTS, FONT, POP_SEC, outlined, wrapText, type Fx } from './fx';
 import { drawPartIcon } from './icons';
-import { abilityCells, battleLayout, forgeLayout,gridCards, modalLayout, type Rect, type View } from './layout';
+import { STRIP_BAND, abilityCells, battleLayout, forgeLayout,gridCards, modalLayout, type Rect, type View } from './layout';
 import { drawMiniBall, drawRankGauge, drawReel, drawTierBadge, tierFrame } from './pvpArt';
 import { INK, circle, ink } from './shapes';
 import { CATEGORY_LABELS, SLOT_LABELS, TEXT, rewardText, unlockText, winStreakText } from './strings';
@@ -24,7 +25,10 @@ import { drawWeapon } from './weaponArt';
 type C = CanvasRenderingContext2D;
 
 export type Modal =
-  | { kind: 'result'; won: boolean; coins: number; unlocked: number | null; doubled: boolean; streak?: WinStreak; pvp?: PvpReward; daily?: DailyReward; rescue?: boolean }
+  | { kind: 'result'; won: boolean; coins: number; unlocked: number | null; doubled: boolean; streak?: WinStreak; pvp?: PvpReward; daily?: DailyReward; rescue?: boolean; /** absent for a one-round match */ rounds?: RoundEntry[]; wins?: [number, number] }
+  /** the dialog of the active preset; swap: the first of two presets picked to trade places */
+  | { kind: 'preset'; swap: number | null; sure: boolean }
+  | { kind: 'preset-new' }
   | { kind: 'box'; result: BoxResult }
   | { kind: 'offline'; report: OfflineReport }
   /** t: seconds spinning; lock: seconds since it stopped, -1 while spinning */
@@ -90,6 +94,16 @@ export interface App {
   openProfile(): void;
   editNickname(): void;
   rerollNickname(): void;
+  /** a chip of the forge: selects that preset, or opens its dialog when it already is */
+  tapPreset(i: number): void;
+  openPreset(): void;
+  openPresetNew(): void;
+  addPreset(copy: boolean): void;
+  editPresetName(): void;
+  deletePreset(): void;
+  swapTap(i: number): void;
+  /** the build for the round being counted down */
+  pickRound(i: number): void;
 }
 
 export const SLOTS: { id: SlotId }[] = (['base', 'wall', 'aura', 'weapon1', 'weapon2'] as const).map((id) => ({ id }));
@@ -179,14 +193,14 @@ export function drawBattleHud(c: C, v: View, ui: Ui, app: App, fx: Fx): void {
   const { match: m, save } = app;
   const [pl] = m.sim.loadouts;
   const champ = champion(save.stage);
-  if (!app.intro) ui.region('arena', L.arena); // during the intro FIGHT! sits on the arena
+  // the round choice lies over the top of the arena, which leaves that band to it
+  const band = stripShown(app) ? STRIP_BAND : 0;
+  if (!app.intro) ui.region('arena', { ...L.arena, y: L.arena.y + band, h: L.arena.h - band }); // during the intro FIGHT! sits on the arena
   ui.region('player', L.player);
   ui.region('enemy', L.enemy);
   const foe = app.foe;
   fighterPanel(c, L.player, TEXT.you(partName(pl.base)), m.sim, 0, fx, m.wins[0], m.roundsToWin, '#4de1ff', save.pvp.tier);
   fighterPanel(c, L.enemy, foe ? foe.nickname : champName(champ.stage), m.sim, 1, fx, m.wins[1], m.roundsToWin, '#ff4d6a', foe?.tier ?? null);
-  // the first fight is always a single round
-  const first = !foe && isFirstFight(save);
   // a ranked ghost match cannot be walked away from until it is decided; the daily one is unranked
   const ranked = !!foe && !app.dailyDate && m.phase !== 'matchEnd';
   const locked = (m.phase === 'clash' && !app.intro) || ranked;
@@ -206,7 +220,13 @@ export function drawBattleHud(c: C, v: View, ui: Ui, app: App, fx: Fx): void {
     c.fillStyle = INK; c.fillRect(L.stage.x + 8, by, bw, 4);
     c.fillStyle = '#5dffb0'; c.fillRect(L.stage.x + 8, by, bw * goal.ratio, 4);
   }
-  ui.button(c, 'mode', L.mode, save.quick || first ? TEXT.quick : TEXT.bestOf3, () => app.toggleMode(), { size: 16, disabled: locked || !!foe || first, fill: '#3f6a9a' });
+  // the match rule and the round; the one-round test switch lives in the settings
+  ui.region('mode', L.mode);
+  box(c, { x: L.mode.x + 2, y: L.mode.y + 2, w: L.mode.w - 4, h: L.mode.h - 6 }, '#3f6a9a');
+  const mx = L.mode.x + L.mode.w / 2, my = L.mode.y + L.mode.h / 2 - 1;
+  const single = m.roundsToWin === 1;
+  outlined(c, single ? TEXT.quick : TEXT.bestOf5, mx, my - (single ? 0 : 9), 15, '#fff', L.mode.w - 10);
+  if (!single) outlined(c, TEXT.roundNo(m.round), mx, my + 10, 13, '#ffe9a8', L.mode.w - 10);
   ui.button(c, 'pvp', L.pvp, TEXT.pvp, () => app.openPvp(), { size: 24, disabled: ranked, fill: '#8a3fc4', sub: `R ${save.pvp.rating}` });
   ui.button(c, 'forge', L.forge, TEXT.forge, () => app.openForge(), { size: 20, disabled: ranked, fill: '#d0662c', sub: canOpenBox(save) ? TEXT.crateReady : undefined });
   gearButton(c, ui, 'gear', L.sound, () => app.openSettings());
@@ -350,6 +370,7 @@ export function drawForge(c: C, v: View, ui: Ui, app: App, t: number): void {
   while (name.length > 1 && c.measureText(name === app.nickname ? name : `${name}…`).width > nameW) name = name.slice(0, -1);
   outlined(c, name === app.nickname ? name : `${name}…`, L.profile.x + nameX, L.profile.y + 13, FONT.label, tierDef(s.pvp.tier).color, nameW, 'left');
   gearButton(c, ui, 'gear', L.gear, () => app.openSettings());
+  drawPresetChips(c, ui, L.chips, app);
   ui.region('preview', L.preview);
   preview(c, L.preview, s, t, v.landscape);
   tierFrame(c, L.preview, s.pvp.tier, 3, 4);
@@ -438,6 +459,8 @@ export function drawModal(c: C, v: View, ui: Ui, app: App, t: number): void {
   const m = app.modal;
   if (!m) return;
   if (m.kind === 'settings') return drawSettings(c, v, ui, app);
+  if (m.kind === 'preset' || m.kind === 'preset-new') return drawPresetModal(c, v, ui, app, m);
+  const rounds = m.kind === 'result' ? m.rounds : undefined;
   const streakLine = m.kind === 'result' && m.streak ? winStreakText(m.streak) : '';
   // the win streak gets a line of its own, only when there is one
   // results carry the play time chip on a line above the buttons
@@ -458,12 +481,18 @@ export function drawModal(c: C, v: View, ui: Ui, app: App, t: number): void {
   const cx = L.panel.x + L.panel.w / 2, y = L.panel.y, w = L.panel.w - 24;
   const [main, left, right] = L.buttons;
   const wide = { x: left.x, y: left.y, w: right.x + right.w - left.x, h: left.h };
+  // a match of more than one round shows its rounds where the ball would be
+  const roundStrip = (top: number): boolean => {
+    if (!rounds || m.kind !== 'result') return false;
+    drawRoundResult(c, ui, { x: L.panel.x + 16, y: top, w: L.panel.w - 32, h: 72 }, rounds, m.wins!);
+    return true;
+  };
   if (chip) drawMilestoneChip(c, ui, { x: main.x, y: main.y - rescue - 22, w: main.w, h: 18 }, app, 1);
   if (rescue) ui.button(c, 'second-chance', { x: main.x, y: main.y - rescue, w: main.w, h: main.h }, TEXT.rescue, () => app.secondChance(), { size: 20, sub: TEXT.rescueSub, fill: '#2f8a6a' }, 1);
   if (m.kind === 'roulette') {
     const locked = m.lock >= 0;
     outlined(c, locked ? TEXT.locking : TEXT.searching, cx, y + 30, locked ? 32 * (1 + Math.max(0, 0.2 - m.lock)) : 22, locked ? '#ffd23f' : '#fff', w);
-    outlined(c, TEXT.bestOf3, cx, y + 50, FONT.body, '#b9ffd8', w);
+    outlined(c, TEXT.bestOf5, cx, y + 50, FONT.body, '#b9ffd8', w);
     const win = { x: L.panel.x + 16, y: y + 60, w: L.panel.w - 32, h: 144 };
     ui.region('reel', win, 1);
     drawReel(c, win, m.reel, reelPos(m.reel.length, m.t), t, locked);
@@ -491,7 +520,7 @@ export function drawModal(c: C, v: View, ui: Ui, app: App, t: number): void {
   } else if (m.kind === 'result' && m.pvp) {
     const p = m.pvp;
     outlined(c, m.won ? TEXT.pvpWon : TEXT.pvpLost, cx, y + 34, 34, m.won ? '#ffd23f' : '#9fb4ff', w);
-    drawBall(c, cx, y + 89, 26, { base: s.base, hurt: m.won ? 0 : 0.9 });
+    if (!roundStrip(y + 50)) drawBall(c, cx, y + 89, 26, { base: s.base, hurt: m.won ? 0 : 0.9 });
     outlined(c, `${TEXT.vs(app.foe?.nickname ?? '')}  ·  ${TEXT.coins(m.coins, m.doubled)}`, cx, y + 131, 14, '#ffe9a8', w);
     outlined(c, TEXT.rating(p.delta, s.pvp.rating), cx, y + 154, 18, p.delta >= 0 ? '#4de1ff' : '#ff9aa8', w);
     const moved = tierIndex(p.tierAfter) - tierIndex(p.tierBefore);
@@ -507,7 +536,7 @@ export function drawModal(c: C, v: View, ui: Ui, app: App, t: number): void {
     const d = m.daily;
     const done = dailyCleared(s, dateKey(app.now));
     outlined(c, m.won ? TEXT.dailyWon : TEXT.dailyLost, cx, y + 36, 36, m.won ? '#ffd23f' : '#9fb4ff', w);
-    drawBall(c, cx, y + 102, 30, { base: s.base, hurt: m.won ? 0 : 0.9 });
+    if (!roundStrip(y + 60)) drawBall(c, cx, y + 102, 30, { base: s.base, hurt: m.won ? 0 : 0.9 });
     outlined(c, d.claimed ? TEXT.dailyPaid(d.coins, d.scrap) : m.won ? TEXT.dailyAlready : TEXT.dailyLocked, cx, y + 148, 15, '#ffe9a8', w);
     outlined(c, `${TEXT.vs(app.foe?.nickname ?? '')} · ${done ? TEXT.dailyDone : TEXT.dailyPrize}`, cx, y + 170, 12, '#fff', w);
     if (done) ui.button(c, 'retry', main, TEXT.champion, () => app.restart(), { size: 20, fill: '#d0662c' }, 1);
@@ -518,7 +547,7 @@ export function drawModal(c: C, v: View, ui: Ui, app: App, t: number): void {
   } else if (m.kind === 'result') {
     outlined(c, m.won ? TEXT.victory : TEXT.defeat, cx, y + 36, 42, m.won ? '#ffd23f' : '#9fb4ff', w);
     const l = playerLoadout(s);
-    drawBall(c, cx, y + 102, 30, { base: l.base, hurt: m.won ? 0 : 0.9 });
+    if (!roundStrip(y + 60)) drawBall(c, cx, y + 102, 30, { base: l.base, hurt: m.won ? 0 : 0.9 });
     outlined(c, `${TEXT.coins(m.coins, m.doubled)}  ·  ${TEXT.owned(s.coins)}`, cx, y + 148, 15, '#ffe9a8', w);
     outlined(c, m.unlocked ? TEXT.nextChallenger(m.unlocked) : m.won ? TEXT.championDown : TEXT.tryAnother, cx, y + 170, FONT.body, '#fff', w);
     if (streakLine) outlined(c, streakLine, cx, y + 187, FONT.body, '#ffd23f', w);

@@ -54,6 +54,7 @@ export function drawSettings(c: C, v: View, ui: Ui, app: App): void {
   for (let i = 0; i <= 10; i++) c.fillRect(track.x + (track.w * i) / 10 - 1, s.y + 31, 2, 7);
   circle(c, track.x + (track.w * vol) / 100, track.y + track.h / 2, 12); ink(c, '#ffd23f', 3);
   ui.button(c, 'mute', L.mute, app.save.muted ? TEXT.unmute : TEXT.mute, () => app.toggleMute(), { size: 16, fill: app.save.muted ? '#b8476f' : '#3f6a9a' }, 1);
+  ui.button(c, 'round-test', L.test, TEXT.roundTest(app.save.quick), () => app.toggleMode(), { size: 15, selected: app.save.quick, fill: app.save.quick ? '#d0662c' : '#54467e' }, 1);
   ui.button(c, 'settings-close', L.close, TEXT.close, () => app.closeSettings(), { size: 18, fill: '#d0662c' }, 1);
 }
 

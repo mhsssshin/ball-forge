@@ -40,6 +40,8 @@ export const PAGE: typeof en.PAGE = {
   failTitle: '게임을 불러오지 못했습니다',
   reload: '새로고침',
   reset: '저장 초기화 후 시작',
+  presetPlaceholder: '프리셋 이름 (1–12자)',
+  presetNote: '12자까지. 일부 단어는 쓸 수 없습니다.',
 };
 
 export const TEXT: typeof en.TEXT = {
@@ -52,7 +54,23 @@ export const TEXT: typeof en.TEXT = {
   stage: '스테이지',
   pvp: 'PvP',
   quick: '단판',
-  bestOf3: '3선승',
+  bestOf5: '5판 3선승',
+  roundNo: (n) => `${n}라운드`,
+  roundTest: (on) => `1라운드 테스트: ${on ? '켬' : '끔'}`,
+
+  presetTitle: (label) => `프리셋 ${label}`,
+  presetNew: '새 프리셋',
+  presetCopy: '지금 조합 복제',
+  presetFresh: '처음부터 만들기',
+  presetRename: '이름 변경',
+  presetDelete: '삭제',
+  presetDeleteSure: '한 번 더: 삭제',
+  presetOrder: '출전 순서 · 두 개를 눌러 교환',
+  presetSpent: '소진',
+  presetUses: (used) => `${used}회 출전`,
+  winMark: '승',
+  lossMark: '패',
+  presetRecord: (label, wins, losses) => `${label} ${wins}승${losses}패`,
   forge: '대장간',
   crateReady: '상자 준비!',
   sound: '소리',

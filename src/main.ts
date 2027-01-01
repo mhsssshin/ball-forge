@@ -13,10 +13,12 @@ import { categoryOf } from './game/sim/data';
 import { detectLang, pageText, partName, setLang, type Lang } from './game/i18n';
 import { gearButton, volumeAt } from './game/render/settingsArt';
 import { homeGear, settingsLayout } from './game/render/layout';
-import { ghostLoadout, pickGhost, type Ghost } from './game/sim/ghost';
-import { AIM_TICKS, createMatch, intervene, launch, stepMatch } from './game/sim/match';
+import { pickGhost, type Ghost } from './game/sim/ghost';
+import { AIM_TICKS, choosePreset, intervene, launch, stepMatch } from './game/sim/match';
+import { addPreset, deletePreset, renamePreset, selectPreset, swapLineup } from './game/sim/presets';
+import { drawPresetStrip, stripShown } from './game/render/presetArt';
 import { applyDailyResult, dailyCleared, dailyGhost, dateKey, rollSeason } from './game/sim/season';
-import { applyMatchResult, applyPvpResult, campaignMatch, claimOffline, equip, openBox,playerLoadout, slotFor, unequip, upgrade } from './game/sim/meta';
+import { applyMatchResult, applyPvpResult, campaignMatch, claimOffline, equip, ghostMatch, openBox, slotFor, unequip, upgrade } from './game/sim/meta';
 import { ARENA, cooldown01, hashSim } from './game/sim/physics';
 import { canCheckin, claimCheckin, claimMilestone, nextReturnTeaser, rollSession, type MilestoneReward } from './game/sim/retention';
 import { canRescue, rescueMatch, revertDefeat, type Defeat } from './game/sim/rescue';
@@ -159,7 +161,7 @@ const app: App = {
     aiming.on = false;
     save.onboarded = true;
     matchSeed = (Math.imul(matchSeed, 1664525) + 1013904223) >>> 0;
-    reset(createMatch(playerLoadout(save), ghostLoadout(foe), matchSeed, 1));
+    reset(ghostMatch(save, foe, matchSeed));
     banner = { text: TEXT.versus(foe.nickname, dailyCleared(save, date) ? TEXT.dailyDone : TEXT.daily), t: 1.8 };
     persist();
     platform.gameplayStart();
@@ -205,9 +207,9 @@ const app: App = {
     app.modal = null;
     save.onboarded = true;
     matchSeed = (Math.imul(matchSeed, 1664525) + 1013904223) >>> 0;
-    // a ranked ghost match is always best of three, whatever the campaign mode says
-    reset(createMatch(playerLoadout(save), ghostLoadout(foe), matchSeed, 3));
-    banner = { text: TEXT.versus(foe.nickname, TEXT.bestOf3), t: 1.4 };
+    // a ranked ghost match is always best of five, whatever the test switch says
+    reset(ghostMatch(save, foe, matchSeed));
+    banner = { text: TEXT.versus(foe.nickname, TEXT.bestOf5), t: 1.4 };
     persist();
     platform.gameplayStart();
     play('launch');
@@ -255,7 +257,67 @@ const app: App = {
   toggleMode() {
     save.quick = !save.quick;
     persist();
-    if (!app.intro) app.restart();
+    // a champion match that has not started yet takes the new rule at once; a running one keeps its own
+    const m = app.match;
+    if (screen === 'battle' && !app.intro && !app.foe && m.phase === 'aim' && m.round === 1) reset(newMatch());
+    play('tap');
+  },
+  tapPreset(i) {
+    if (i === save.activePreset) return app.openPreset();
+    if (!selectPreset(save, i)) return;
+    persist();
+    app.pick = save[app.slot] ?? idsFor(app.slot)[0];
+    showEquipped();
+    play('swap');
+  },
+  openPreset() {
+    app.modal = { kind: 'preset', swap: null, sure: false };
+    play('tap');
+  },
+  openPresetNew() {
+    app.modal = { kind: 'preset-new' };
+    play('tap');
+  },
+  addPreset(copy) {
+    if (!addPreset(save, copy)) return;
+    persist();
+    app.modal = null;
+    app.pick = save[app.slot] ?? idsFor(app.slot)[0];
+    showEquipped();
+    play('swap');
+  },
+  editPresetName() {
+    presetInput.value = save.presets[save.activePreset].name;
+    presetBox.hidden = false;
+    presetInput.select();
+  },
+  deletePreset() {
+    const m = app.modal;
+    if (m?.kind !== 'preset' || save.presets.length <= 1) return;
+    play('tap');
+    // the first tap only asks
+    if (!m.sure) { m.sure = true; return; }
+    if (!deletePreset(save, save.activePreset)) return;
+    persist();
+    app.modal = null;
+    app.pick = save[app.slot] ?? idsFor(app.slot)[0];
+    showEquipped();
+  },
+  swapTap(i) {
+    const m = app.modal;
+    if (m?.kind !== 'preset') return;
+    m.sure = false;
+    if (m.swap === null) m.swap = i;
+    else {
+      if (swapLineup(save, m.swap, i)) persist();
+      m.swap = null;
+    }
+    play('swap');
+  },
+  pickRound(i) {
+    if (!app.match.roster || app.match.presetIndex === i || !choosePreset(app.match, i)) return;
+    fx.reset();
+    play('swap');
   },
   openSettings() {
     app.modal = { kind: 'settings' };
@@ -317,6 +379,8 @@ const app: App = {
     app.pick = id;
     persist();
     app.restart();
+    // the new part is shown off right away, whatever the lineup order says
+    choosePreset(app.match, save.activePreset);
     banner = { text: TEXT.equipped(partName(id)), t: 1.6 };
   },
   claimOffline(double) {
@@ -395,6 +459,17 @@ nickBox.querySelector('form')!.addEventListener('submit', (e) => {
   else nickInput.focus();
 });
 document.getElementById('nick-cancel')!.addEventListener('click', () => { nickBox.hidden = true; });
+
+const presetBox = document.getElementById('preset') as HTMLDivElement;
+const presetInput = document.getElementById('preset-input') as HTMLInputElement;
+presetBox.querySelector('form')!.addEventListener('submit', (e) => {
+  e.preventDefault();
+  // an empty or banned name keeps the form open
+  if (!renamePreset(save, save.activePreset, presetInput.value)) return presetInput.focus();
+  presetBox.hidden = true;
+  persist();
+});
+document.getElementById('preset-cancel')!.addEventListener('click', () => { presetBox.hidden = true; });
 
 /** opens a waiting report as soon as nothing else is on screen */
 function showReport(): void {
@@ -483,30 +558,36 @@ function onEvents(events: SimEvent[], demo: boolean): void {
     const s = SOUNDS[e.type];
     if (s) play(s);
     else if (e.type === 'hit' && e.amount >= 4) play('slash');
-    if (e.type === 'roundEnd' && m.phase === 'roundEnd') banner = { text: e.team === 0 ? TEXT.roundWon : TEXT.roundLost, t: 1 };
+    if (e.type === 'roundEnd' && m.phase === 'roundEnd') {
+      banner = { text: e.team === 0 ? TEXT.roundWon : TEXT.roundLost, t: 1 };
+      play(e.team === 0 ? 'roundWin' : 'roundLose');
+    }
     if (e.type === 'matchEnd' && !settled) {
       settled = true;
       const won = e.team === 0;
       syncSeason();
+      const many = m.roundsToWin > 1;
+      const rounds = many ? { rounds: [...m.roundLog], wins: [...m.wins] as [number, number] } : {};
       if (app.dailyDate) {
         const d = applyDailyResult(save, app.dailyDate, won);
-        resultModal = { kind: 'result', won, coins: d.coins, unlocked: null, doubled: false, daily: d };
+        resultModal = { kind: 'result', won, coins: d.coins, unlocked: null, doubled: false, daily: d, ...rounds };
       } else if (app.foe) {
-        const p = applyPvpResult(save, app.foe, won, m.sparks);
-        resultModal = { kind: 'result', won, coins: p.coins, unlocked: null, doubled: false, streak: p.streak, pvp: p };
+        const p = applyPvpResult(save, app.foe, won, m.sparks, m.sim.loadouts[0].aura);
+        resultModal = { kind: 'result', won, coins: p.coins, unlocked: null, doubled: false, streak: p.streak, pvp: p, ...rounds };
       } else {
         if (pendingDefeat) revertDefeat(save, pendingDefeat);
         pendingDefeat = null;
         const streakBefore = save.winStreak;
-        const r = applyMatchResult(save, save.stage, won, m.sparks);
+        const r = applyMatchResult(save, save.stage, won, m.sparks, m.sim.loadouts[0].aura);
         const rescue = canRescue({ used: rescueUsed, won, pvpOrDaily: false });
         lastDefeat = rescue ? { coins: r.coins, winStreak: streakBefore } : null;
-        resultModal = { kind: 'result', won, coins: r.coins, unlocked: r.unlockedStage, doubled: false, streak: r.streak, rescue };
+        resultModal = { kind: 'result', won, coins: r.coins, unlocked: r.unlockedStage, doubled: false, streak: r.streak, rescue, ...rounds };
       }
       persist();
       endTimer = 0.6;
       platform.gameplayStop();
-      if (won) { platform.happytime(); play('win'); } else play('lose');
+      if (won) platform.happytime();
+      play(won ? (many ? 'matchWin' : 'win') : many ? 'matchLose' : 'lose');
     }
   }
 }
@@ -514,10 +595,13 @@ function onEvents(events: SimEvent[], demo: boolean): void {
 function tick(): void {
   if (screen !== 'battle' || (app.modal && !app.intro) || paused) return;
   const m = app.match;
-  if (fx.hitstop > 0) { fx.hitstop--; return; }
+  // the pause between rounds is not stretched by a hit stop: it stays within a second
+  if (fx.hitstop > 0) { fx.hitstop--; if (m.phase !== 'roundEnd') return; }
   // a drag still held when the countdown ends launches along the drag, not automatically
   if (aiming.on && aim !== null && m.phase === 'aim' && m.phaseTicks >= (m.aimTicks ?? AIM_TICKS) - 1 && launch(m, aim)) onEvents(m.sim.events.splice(0), app.intro);
+  const round = m.round;
   stepMatch(m);
+  if (m.round !== round && !app.intro) play('round');
   if (m.phase === 'clash') for (const b of m.sim.balls) if (!b.decoy) fx.trail(b.team, b.x, b.y);
   onEvents(m.sim.events, app.intro);
   m.sim.events.length = 0;
@@ -588,6 +672,7 @@ function render(): void {
       // the first upload follows the first fight, so it is announced before it
       drawGhostNotice(c, ui, cards.notice);
     } else if (app.match.phase === 'aim' && !app.modal) drawAim(c);
+    if (stripShown(app)) drawPresetStrip(c, ui, a, app);
     if (banner.t > 0) outlined(c, banner.text, a.x + a.w / 2, a.y + a.h * 0.28, 30, '#ffd23f', a.w - 16);
   }
   drawModal(c, view, ui, app, clock);
@@ -738,8 +823,10 @@ canvas.addEventListener('pointercancel', () => { aiming.on = false; drag.on = fa
 canvas.addEventListener('contextmenu', (e) => e.preventDefault());
 
 window.addEventListener('keydown', (e) => {
-  // the nickname form keeps its own keys
-  if (!nickBox.hidden) return;
+  // the name forms keep their own keys
+  if (!nickBox.hidden || !presetBox.hidden) return;
+  const digit = /^(?:Digit|Numpad)([1-5])$/.exec(e.code);
+  if (digit && stripShown(app) && !app.modal) return app.pickRound(Number(digit[1]) - 1);
   if (e.code === 'KeyD' || e.code === 'ShiftLeft' || e.code === 'ShiftRight') {
     if (!e.repeat) { unlockAudio(); app.dash(); }
     return;
@@ -828,7 +915,7 @@ async function boot(): Promise<void> {
     get forge() { return { slot: app.slot, pick: app.pick, scroll: app.scroll, scrollMax: app.scrollMax }; },
     get match() {
       const m = app.match;
-      return { phase: m.phase, winner: m.winner, wins: [...m.wins], round: m.round, roundsToWin: m.roundsToWin, dashUsed: m.dashUsed, tick: m.sim.tick, hp: [m.sim.balls[0].hp, m.sim.balls[1].hp], hash: hashSim(m.sim) };
+      return { phase: m.phase, winner: m.winner, wins: [...m.wins], round: m.round, presetIndex: m.presetIndex, roundLog: m.roundLog.map((e) => ({ ...e })), roundsToWin: m.roundsToWin, dashUsed: m.dashUsed, tick: m.sim.tick, hp: [m.sim.balls[0].hp, m.sim.balls[1].hp], hash: hashSim(m.sim) };
     },
     get view() { return { ...view }; },
     get daily() {

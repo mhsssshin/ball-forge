@@ -60,7 +60,7 @@ function hiss(freq: number, dur: number, vol: number, type: BiquadFilterType = '
   s.stop(t + dur);
 }
 
-export type Sound = 'clang' | 'slash' | 'boom' | 'zap' | 'shot' | 'wall' | 'splat' | 'launch' | 'tap' | 'box' | 'win' | 'lose' | 'upgrade' | 'tick' | 'lock';
+export type Sound = 'clang' | 'slash' | 'boom' | 'zap' | 'shot' | 'wall' | 'splat' | 'launch' | 'tap' | 'box' | 'win' | 'lose' | 'upgrade' | 'tick' | 'lock' | 'swap' | 'round' | 'roundWin' | 'roundLose' | 'matchWin' | 'matchLose';
 
 export function play(name: Sound): void {
   if (!ctx || muted) return;
@@ -83,5 +83,12 @@ export function play(name: Sound): void {
     case 'upgrade': [523, 784, 1047].forEach((f, i) => tone('square', f, f, 0.12, 0.14, i * 0.07)); break;
     case 'win': [523, 659, 784, 1047, 784, 1047].forEach((f, i) => tone('triangle', f, f, 0.2, 0.3, i * 0.11)); break;
     case 'lose': [392, 330, 262].forEach((f, i) => tone('triangle', f, f * 0.94, 0.3, 0.25, i * 0.16)); break;
+    // a part clicking into the forge, the anvil calling the next round, and how a round or a match went
+    case 'swap': tone('square', 240, 480, 0.07, 0.18); tone('triangle', 960, 1440, 0.09, 0.16, 0.04); hiss(3600, 0.05, 0.18); break;
+    case 'round': tone('triangle', 784, 770, 0.28, 0.24); tone('square', 196, 180, 0.18, 0.16); hiss(2800, 0.06, 0.2); break;
+    case 'roundWin': [659, 988].forEach((f, i) => tone('square', f, f, 0.12, 0.15, i * 0.09)); break;
+    case 'roundLose': [330, 247].forEach((f, i) => tone('triangle', f, f * 0.95, 0.18, 0.22, i * 0.1)); break;
+    case 'matchWin': [523, 659, 784, 1047].forEach((f, i) => tone('triangle', f, f, 0.22, 0.3, i * 0.1)); [1047, 1319, 1568].forEach((f) => tone('square', f, f, 0.45, 0.07, 0.45)); hiss(5200, 0.4, 0.14, 'highpass'); break;
+    case 'matchLose': [392, 311, 262, 196].forEach((f, i) => tone('triangle', f, f * 0.92, 0.34, 0.25, i * 0.18)); tone('sine', 98, 55, 0.7, 0.3, 0.5); break;
   }
 }
