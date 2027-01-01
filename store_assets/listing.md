@@ -1,6 +1,6 @@
 # Ball Forge — CrazyGames listing
 
-Draft for the developer portal. Controls and content checked against the build on 2027-01-01 (`726f8fa`, v0.6.0 + UI/D1
+Draft for the developer portal. Controls and content checked against the build on 2027-01-01 (`5fe0fe5`, v0.6.0 + UI/D1
 updates; `src/main.ts`, `src/game/render/strings.ts`, `src/game/sim/*`).
 
 ## Title
@@ -111,7 +111,7 @@ Arcade, Battle, Physics, PvP, Upgrade, Building, Casual, Mobile, Strategy
 Arcade (secondary: Action, Casual)
 
 ## Submission settings
-- Upload: `dist/` from `npm run build` as **HTML5**, `index.html` at the zip root (built 2027-01-01 from `726f8fa`: 7 files, 139 KB unpacked).
+- Upload: `dist/` from `npm run build` as **HTML5**, `index.html` at the zip root (built 2027-01-01 from `5fe0fe5`: 6 files, 138,300 bytes = 135 KB unpacked).
 - SDK: CrazyGames HTML5 SDK v3. Ads: rewarded only — `AD: COINS x2` on a win result and `WATCH AD: CLAIM x2` on the offline defence report — each beside a non-ad button of the same size; midgame never in the first 5 minutes and at least 180 s apart.
 - Progress save: **"Yes, using the Data module from the CrazyGames SDK"** — the save is written to localStorage with a backup copy, and also to the SDK Data module when it is available; on load the order is localStorage → backup → SDK Data → new save. Off CrazyGames (hub preview) only localStorage is used.
 - Ghost PvP: the game ships with 30 built-in practice ghosts. Online ghosts (`ball_forge_ghosts` on Supabase) are **off by default** (`VITE_GHOSTS_REMOTE=1` or `?ghostsRemote=1` turns them on) because the table is not set up yet; when on, a notice before upload says the random ID, nickname, build, rating and win/loss record are uploaded.
@@ -124,8 +124,8 @@ Arcade (secondary: Action, Casual)
 | `cover_landscape_1920x1080.png` | 16:9, title only |
 | `cover_portrait_800x1200.png` | 2:3, title only |
 | `cover_square_800x800.png` | 1:1, title only |
-| `preview_landscape_1920x1080.mp4` | 15–20 s, 30 fps, H.264 yuv420p, no audio, first frame = landscape cover |
-| `preview_portrait_1080x1620.mp4` | 15–20 s, 30 fps, H.264 yuv420p, no audio, first frame = portrait cover |
+| `preview_landscape_1920x1080.mp4` | 15–20 s, 30 fps, H.264 yuv420p, no audio, first frame = landscape cover — measured: 539 frames, 17.97 s, 11.09 MB |
+| `preview_portrait_1080x1620.mp4` | 15–20 s, 30 fps, H.264 yuv420p, no audio, first frame = portrait cover — measured: 538 frames, 17.93 s, 13.28 MB |
 
 Rebuild and check the previews: `npm run build && npm run preview_video && npm run store:check`. This needs Playwright's Chromium
 (`npx playwright install chromium`) and ffmpeg: on PATH, or its full path in the `FFMPEG` environment variable. Both videos are
