@@ -102,10 +102,10 @@ export function presetStrip(a: Rect, count: number): Rect[] {
   const gap = 4;
   const w = Math.min(112, (a.w - 12 - (count - 1) * gap) / count);
   const x = a.x + (a.w - count * w - (count - 1) * gap) / 2;
-  return Array.from({ length: count }, (_, i) => r(x + i * (w + gap), a.y + 6, w, 48));
+  return Array.from({ length: count }, (_, i) => r(x + i * (w + gap), a.y + 4, w, 44));
 }
-/** height of the arena's top band that the strip takes */
-export const STRIP_BAND = 58;
+/** height of the arena's top band that the strip takes; the opponent's ball starts below it */
+export const STRIP_BAND = 52;
 
 export interface ForgeLayout { chips: Rect; title: Rect; profile: Rect; gear: Rect; wallet: Rect; preview: Rect; slots: Rect[]; tabs: Rect[]; grid: Rect; cols: number; info: Rect; upScrap: Rect; upCoins: Rect; box: Rect; pvp: Rect; back: Rect }
 

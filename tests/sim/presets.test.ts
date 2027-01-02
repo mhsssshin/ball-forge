@@ -2,7 +2,7 @@
 // preset editing, save migration and ghost lineups
 import { describe, expect, it } from 'vitest';
 import { SEED_GHOSTS, ghostLineup, sanitizeBuild, sanitizeGhost } from '../../src/game/sim/ghost';
-import { AIM_TICKS, ROUND_END_TICKS, canChoosePreset, choosePreset, runMatch, stepMatch } from '../../src/game/sim/match';
+import { AIM_TICKS, ROUND_END_TICKS, canChoosePreset, choosePreset, runMatch, stepMatch, summarizeRounds } from '../../src/game/sim/match';
 import { campaignMatch, defaultSave, equip, ghostMatch, playerLoadout, sanitizeSave } from '../../src/game/sim/meta';
 import { hashSim } from '../../src/game/sim/physics';
 import { PRESET_MAX, addPreset, cleanPresetName, deletePreset, presetParts, renamePreset, selectPreset, swapLineup } from '../../src/game/sim/presets';
@@ -121,6 +121,16 @@ describe('best of five', () => {
       return `${hashSim(m.sim)} ${JSON.stringify(m.roundLog)}`;
     };
     expect(run()).toBe(run());
+  });
+
+  it('sums up the rounds of each preset exactly as logged', () => {
+    for (let seed = 1; seed <= 10; seed++) {
+      const m = play(ghostMatch(veteran(3), FOE, seed));
+      const rows = summarizeRounds(m.roundLog);
+      expect(rows.reduce((a, r) => a + r.wins, 0)).toBe(m.wins[0]);
+      expect(rows.reduce((a, r) => a + r.losses, 0)).toBe(m.wins[1]);
+      for (const r of rows) expect(r.wins + r.losses).toBe(used(m).filter((i) => i === r.preset).length);
+    }
   });
 
   it('takes the lost round out of the log for a second chance and locks its preset', () => {

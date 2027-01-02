@@ -67,22 +67,22 @@ export function drawPresetStrip(c: C, ui: Ui, arena: Rect, app: App): void {
   });
 }
 
-/** score, one cell per round and the record of each preset; fills `r` (72 high) */
+/** score, one cell per round and the record of each preset; fills `r` (70 high) */
 export function drawRoundResult(c: C, ui: Ui, r: Rect, rounds: readonly RoundEntry[], wins: readonly [number, number]): void {
   ui.region('round-strip', r, 1);
   const cx = r.x + r.w / 2;
-  outlined(c, `${wins[0]}–${wins[1]}`, cx, r.y + 9, 22, wins[0] > wins[1] ? '#ffd23f' : '#9fb4ff', r.w);
+  outlined(c, `${wins[0]}–${wins[1]}`, cx, r.y + 10, 20, wins[0] > wins[1] ? '#ffd23f' : '#9fb4ff', r.w);
   const gap = 4;
   const w = (r.w - 4 * gap) / 5;
   const x0 = cx - (rounds.length * (w + gap) - gap) / 2;
   rounds.forEach((e, i) => {
-    const cell = { x: x0 + i * (w + gap), y: r.y + 21, w, h: 35 };
+    const cell = { x: x0 + i * (w + gap), y: r.y + 22, w, h: 34 };
     const won = e.winner === 0;
     box(c, cell, won ? '#2f8a6a' : '#9a3f58', 8, 3);
     outlined(c, `R${e.round}`, cell.x + w / 2, cell.y + 10, FONT.label, '#e8e0ff', w - 4);
     outlined(c, `${label(e.presetIndex)} ${won ? TEXT.winMark : TEXT.lossMark}`, cell.x + w / 2, cell.y + 25, 13, '#fff', w - 4);
   });
-  outlined(c, summarizeRounds(rounds).map((x) => TEXT.presetRecord(label(x.preset), x.wins, x.losses)).join(' · '), cx, r.y + 66, FONT.label, '#ffe9a8', r.w);
+  outlined(c, summarizeRounds(rounds).map((x) => TEXT.presetRecord(label(x.preset), x.wins, x.losses)).join(' · '), cx, r.y + 64, FONT.label, '#ffe9a8', r.w);
 }
 
 export function drawPresetModal(c: C, v: View, ui: Ui, app: App, m: Extract<Modal, { kind: 'preset' | 'preset-new' }>): void {

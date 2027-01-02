@@ -207,8 +207,8 @@ for (const [w, h, touch] of pass === 'daily' ? [] : picked) {
   if (wall !== 'shards') failures.push(`${tag} shards not equipped (${wall})`);
   // no input: the 3 s countdown must launch by itself
   await page.waitForFunction(() => window.__bf.match.phase === 'clash', null, { timeout: 5000 });
-  // the campaign is best of three by default once the first fight is won
-  if ((await page.evaluate(() => window.__bf.match.roundsToWin)) !== 3) failures.push(`${tag} campaign is not best of three`);
+  // the campaign is best of five by default once the first fight is won
+  if ((await page.evaluate(() => window.__bf.match.roundsToWin)) !== 3) failures.push(`${tag} campaign is not best of five`);
   if (touch) await useDashOnce('round 1');
   else {
     await page.keyboard.press('d');
@@ -220,7 +220,9 @@ for (const [w, h, touch] of pass === 'daily' ? [] : picked) {
   if ((await dashState()).used) failures.push(`${tag} dash not recharged in round 2`);
   await useDashOnce('round 2');
   await check('6-round2');
-  await page.waitForFunction(() => window.__bf.modal === 'result', null, { timeout: 150000 });
+  await page.waitForFunction(() => window.__bf.modal === 'result', null, { timeout: 240000 });
+  await check('6b-result');
+  await expectWidgets('6b-result', ['round-strip']);
   const t1 = Date.now();
   await tap('retry');
   await page.waitForFunction(() => window.__bf.match.phase === 'aim' && !window.__bf.modal);
@@ -283,15 +285,37 @@ for (const [w, h, touch] of pass === 'daily' ? [] : picked) {
   await tapPart('lasersweep');
   if ((await save()).wall !== 'shards' || (await forge()).pick !== 'lasersweep') failures.push(`${tag} locked part handling wrong`);
   await check('8-forge-wall');
+  // presets: a copy and a fresh one, then the dialog: send order and name
+  await tap('preset-add');
+  await check('8a-preset-new');
+  await tap('preset-copy');
+  await tap('preset-add');
+  await tap('preset-fresh');
+  await check('8b-presets');
+  await expectWidgets('8b-presets', ['preset-0', 'preset-1', 'preset-2', 'preset-add', 'preset-edit']);
+  await tap('preset-edit');
+  await check('8c-preset-dialog');
+  await tap('order-0');
+  await tap('order-2');
+  await tap('preset-rename');
+  await lettering('preset name form');
+  await page.fill('#preset-input', 'Frost rush');
+  await page.keyboard.press('Enter');
+  await tap('preset-close');
+  now = await save();
+  if (now.presets.length !== 3 || now.lineup.join() !== '2,1,0' || now.presets[2].name !== 'Frost rush') failures.push(`${tag} presets wrong ${JSON.stringify([now.presets, now.lineup])}`);
   await tap('back');
   await check('9-battle');
-  await expectWidgets('9-battle', ['gear']);
+  await expectWidgets('9-battle', ['gear', 'round-2', 'round-1', 'round-0']);
+  // the choice during the countdown takes effect at once
+  await tap('round-0');
+  if ((await page.evaluate(() => window.__bf.match.presetIndex)) !== 0) failures.push(`${tag} round choice not applied`);
 
   // settings: a volume step on the slider, mute and back, then close (the language switch is not
   // exercised here because this test forbids Korean on the canvas)
   await tap('gear');
   await check('9-settings');
-  await expectWidgets('9-settings', ['lang-en', 'lang-ko', 'volume', 'mute', 'settings-close']);
+  await expectWidgets('9-settings', ['lang-en', 'lang-ko', 'volume', 'mute', 'round-test', 'settings-close']);
   // the slider is a drag area, not a button: press its middle
   const slider = await page.evaluate(() => window.__bf.widgets.find((x) => x.id === 'volume'));
   const [sx, sy] = await point(slider.x + slider.w / 2, slider.y + slider.h / 2);
@@ -337,10 +361,13 @@ for (const [w, h, touch] of pass === 'daily' ? [] : picked) {
   await check('9d-pvp');
   const locked = await page.evaluate(() => window.__bf.widgets.filter((x) => ['forge', 'pvp', 'prev', 'next', 'mode'].includes(x.id) && x.enabled).map((x) => x.id));
   if (locked.length) failures.push(`${tag} ${locked} usable during a ghost match`);
-  // ghost matches are best of three although the campaign mode can be switched
-  if ((await page.evaluate(() => window.__bf.match.roundsToWin)) !== 3) failures.push(`${tag} ghost match is not best of three`);
-  await page.waitForFunction(() => window.__bf.modal === 'result', null, { timeout: 150000 });
+  // ghost matches are best of five although the campaign has a one-round test switch
+  if ((await page.evaluate(() => window.__bf.match.roundsToWin)) !== 3) failures.push(`${tag} ghost match is not best of five`);
+  await page.waitForFunction(() => window.__bf.modal === 'result', null, { timeout: 240000 });
   await check('9e-pvp-result');
+  await expectWidgets('9e-pvp-result', ['round-strip']);
+  const log = await page.evaluate(() => window.__bf.match.roundLog);
+  if (log.length < 3 || log.some((e, i) => i > 1 && e.presetIndex === log[i - 1].presetIndex && e.presetIndex === log[i - 2].presetIndex)) failures.push(`${tag} round log wrong ${JSON.stringify(log)}`);
   const ranked = await page.evaluate(() => window.__bf.save.pvp);
   if (ranked.wins + ranked.losses !== 1 || ranked.rating === 1000) failures.push(`${tag} ranking not updated ${JSON.stringify(ranked)}`);
   // skip goes straight to the fight
@@ -350,7 +377,7 @@ for (const [w, h, touch] of pass === 'daily' ? [] : picked) {
   // one size plays the second best-of-three out; the others have seen enough and reload
   const full = w === sizes[0][0];
   if (full) {
-    await page.waitForFunction(() => window.__bf.modal === 'result', null, { timeout: 150000 });
+    await page.waitForFunction(() => window.__bf.modal === 'result', null, { timeout: 240000 });
     await tap('retry');
     if (await page.evaluate(() => window.__bf.pvp.foe)) failures.push(`${tag} still in PvP after leaving`);
   }
@@ -371,7 +398,7 @@ for (const [w, h, touch] of pass === 'daily' ? [] : picked) {
   if (!full) await tap('fight');
   await tap('daily');
   const daily = await page.evaluate(() => ({ ...window.__bf.daily, foe: window.__bf.pvp.foe, modal: window.__bf.modal, rounds: window.__bf.match.roundsToWin }));
-  if (daily.foe !== daily.nickname || daily.playing !== daily.date || daily.modal || daily.rounds !== 1) failures.push(`${tag} daily did not start ${JSON.stringify(daily)}`);
+  if (daily.foe !== daily.nickname || daily.playing !== daily.date || daily.modal || daily.rounds !== 3) failures.push(`${tag} daily did not start ${JSON.stringify(daily)}`);
   await check('9f-daily');
   await lettering('daily');
 
@@ -428,7 +455,7 @@ for (const [w, h, touch] of pass === 'main' ? [] : picked) {
     if (touch) await page.touchscreen.tap(x, y); else await page.mouse.click(x, y);
   };
   const state = () => page.evaluate(() => ({ ...window.__bf.daily, coins: window.__bf.save.coins, scrap: window.__bf.save.scrap }));
-  const finish = () => page.waitForFunction(() => window.__bf.modal === 'result', null, { timeout: 60000 });
+  const finish = () => page.waitForFunction(() => window.__bf.modal === 'result', null, { timeout: 240000 });
   // day 3 in a row pays the milestone, and the card then announces day 4
   const claim = async (streak, coins, scrap) => {
     const a = await state();

@@ -484,7 +484,7 @@ export function drawModal(c: C, v: View, ui: Ui, app: App, t: number): void {
   // a match of more than one round shows its rounds where the ball would be
   const roundStrip = (top: number): boolean => {
     if (!rounds || m.kind !== 'result') return false;
-    drawRoundResult(c, ui, { x: L.panel.x + 16, y: top, w: L.panel.w - 32, h: 72 }, rounds, m.wins!);
+    drawRoundResult(c, ui, { x: L.panel.x + 16, y: top, w: L.panel.w - 32, h: 70 }, rounds, m.wins!);
     return true;
   };
   if (chip) drawMilestoneChip(c, ui, { x: main.x, y: main.y - rescue - 22, w: main.w, h: 18 }, app, 1);
@@ -520,7 +520,7 @@ export function drawModal(c: C, v: View, ui: Ui, app: App, t: number): void {
   } else if (m.kind === 'result' && m.pvp) {
     const p = m.pvp;
     outlined(c, m.won ? TEXT.pvpWon : TEXT.pvpLost, cx, y + 34, 34, m.won ? '#ffd23f' : '#9fb4ff', w);
-    if (!roundStrip(y + 50)) drawBall(c, cx, y + 89, 26, { base: s.base, hurt: m.won ? 0 : 0.9 });
+    if (!roundStrip(y + 53)) drawBall(c, cx, y + 89, 26, { base: s.base, hurt: m.won ? 0 : 0.9 });
     outlined(c, `${TEXT.vs(app.foe?.nickname ?? '')}  ·  ${TEXT.coins(m.coins, m.doubled)}`, cx, y + 131, 14, '#ffe9a8', w);
     outlined(c, TEXT.rating(p.delta, s.pvp.rating), cx, y + 154, 18, p.delta >= 0 ? '#4de1ff' : '#ff9aa8', w);
     const moved = tierIndex(p.tierAfter) - tierIndex(p.tierBefore);
@@ -536,7 +536,7 @@ export function drawModal(c: C, v: View, ui: Ui, app: App, t: number): void {
     const d = m.daily;
     const done = dailyCleared(s, dateKey(app.now));
     outlined(c, m.won ? TEXT.dailyWon : TEXT.dailyLost, cx, y + 36, 36, m.won ? '#ffd23f' : '#9fb4ff', w);
-    if (!roundStrip(y + 60)) drawBall(c, cx, y + 102, 30, { base: s.base, hurt: m.won ? 0 : 0.9 });
+    if (!roundStrip(y + 62)) drawBall(c, cx, y + 102, 30, { base: s.base, hurt: m.won ? 0 : 0.9 });
     outlined(c, d.claimed ? TEXT.dailyPaid(d.coins, d.scrap) : m.won ? TEXT.dailyAlready : TEXT.dailyLocked, cx, y + 148, 15, '#ffe9a8', w);
     outlined(c, `${TEXT.vs(app.foe?.nickname ?? '')} · ${done ? TEXT.dailyDone : TEXT.dailyPrize}`, cx, y + 170, 12, '#fff', w);
     if (done) ui.button(c, 'retry', main, TEXT.champion, () => app.restart(), { size: 20, fill: '#d0662c' }, 1);
@@ -547,7 +547,7 @@ export function drawModal(c: C, v: View, ui: Ui, app: App, t: number): void {
   } else if (m.kind === 'result') {
     outlined(c, m.won ? TEXT.victory : TEXT.defeat, cx, y + 36, 42, m.won ? '#ffd23f' : '#9fb4ff', w);
     const l = playerLoadout(s);
-    if (!roundStrip(y + 60)) drawBall(c, cx, y + 102, 30, { base: l.base, hurt: m.won ? 0 : 0.9 });
+    if (!roundStrip(y + 62)) drawBall(c, cx, y + 102, 30, { base: l.base, hurt: m.won ? 0 : 0.9 });
     outlined(c, `${TEXT.coins(m.coins, m.doubled)}  ·  ${TEXT.owned(s.coins)}`, cx, y + 148, 15, '#ffe9a8', w);
     outlined(c, m.unlocked ? TEXT.nextChallenger(m.unlocked) : m.won ? TEXT.championDown : TEXT.tryAnother, cx, y + 170, FONT.body, '#fff', w);
     if (streakLine) outlined(c, streakLine, cx, y + 187, FONT.body, '#ffd23f', w);
