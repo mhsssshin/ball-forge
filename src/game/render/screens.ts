@@ -6,7 +6,9 @@ import { tierDef, tierIndex, type TierId } from '../sim/rank';
 import { nextMilestone } from '../sim/retention';
 import { dailyCleared, dailyGhost, dateKey, seasonDaysLeft, seasonId, type DailyReward } from '../sim/season';
 import { cooldown01, maxHpOf } from '../sim/physics';
-import type { MatchState, PartId, RoundEntry, SaveData, SimState, SlotId, Team } from '../sim/types';
+import type { CupReward } from '../sim/cup';
+import type { CupView } from './cupArt';
+import type { MatchState, PartId, PresetParts, RoundEntry, SaveData, SimState, SlotId, Team } from '../sim/types';
 import { drawPresetChips, drawPresetModal, drawRoundResult, stripShown } from './presetArt';
 import { IDLE_AURA, drawAura } from './auraArt';
 import { drawBall } from './balls';
@@ -26,7 +28,7 @@ import { drawWeapon } from './weaponArt';
 type C = CanvasRenderingContext2D;
 
 export type Modal =
-  | { kind: 'result'; won: boolean; coins: number; unlocked: number | null; doubled: boolean; streak?: WinStreak; pvp?: PvpReward; daily?: DailyReward; rescue?: boolean; /** absent for a one-round match */ rounds?: RoundEntry[]; wins?: [number, number] }
+  | { kind: 'result'; won: boolean; coins: number; unlocked: number | null; doubled: boolean; streak?: WinStreak; pvp?: PvpReward; daily?: DailyReward; cup?: CupReward; rescue?: boolean; /** absent for a one-round match */ rounds?: RoundEntry[]; wins?: [number, number] }
   /** the dialog of the active preset; swap: the first of two presets picked to trade places */
   | { kind: 'preset'; swap: number | null; sure: boolean }
   | { kind: 'preset-new' }
@@ -107,6 +109,19 @@ export interface App {
   swapTap(i: number): void;
   /** the build for the round being counted down */
   pickRound(i: number): void;
+  /** the weekly cup screen */
+  cupView: CupView;
+  /** the cup round being fought, null in any other match */
+  cupRound: number | null;
+  openCup(): void;
+  closeCup(): void;
+  cupToggle(): void;
+  cupChallenge(): void;
+  cupRetry(): void;
+  cupRevive(): void;
+  cupRestart(): void;
+  cupRent(slot: keyof PresetParts): void;
+  cupCelebrated(): void;
 }
 
 export const SLOTS: { id: SlotId }[] = (['base', 'wall', 'aura', 'weapon1', 'weapon2'] as const).map((id) => ({ id }));
@@ -217,8 +232,9 @@ export function drawBattleHud(c: C, v: View, ui: Ui, app: App, fx: Fx): void {
   ui.region('stage', L.stage);
   box(c, { x: L.stage.x + 2, y: L.stage.y + 2, w: L.stage.w - 4, h: L.stage.h - 6 }, '#43336b');
   const sx = L.stage.x + L.stage.w / 2, sy = L.stage.y + L.stage.h / 2 - 1;
-  const title = app.dailyDate ? TEXT.dailyTitle : foe ? TEXT.pvp : TEXT.stage;
-  const value = foe ? `R ${foe.rating}` : `${save.stage}/${CHAMPIONS.length}`;
+  const cup = app.cupRound;
+  const title = cup !== null ? TEXT.cupChip : app.dailyDate ? TEXT.dailyTitle : foe ? TEXT.pvp : TEXT.stage;
+  const value = cup !== null ? TEXT.cupShort[cup] : foe ? `R ${foe.rating}` : `${save.stage}/${CHAMPIONS.length}`;
   if (L.stage.w < 130) { outlined(c, title, sx, sy - 8, FONT.label, '#fff', L.stage.w - 6); outlined(c, value, sx, sy + 9, 17, '#ffd23f', L.stage.w - 6); }
   else outlined(c, `${title} ${value}`, sx, sy, 18, '#ffd23f', L.stage.w - 10);
   // goal bar along the bottom of the stage box: how close the next play time reward is
@@ -471,7 +487,7 @@ export function drawModal(c: C, v: View, ui: Ui, app: App, t: number): void {
     outlined(c, TEXT.profile, cx, y + 24, 22, '#ffd23f', w);
     drawTierBadge(c, s.pvp.tier, cx, y + 58, 18);
     outlined(c, app.nickname, cx, y + 91, 20, '#fff', w);
-    outlined(c, `${tierName(s.pvp.tier)} · R ${s.pvp.rating} · ${TEXT.record(s.pvp.wins, s.pvp.losses)}`, cx, y + 111, FONT.body, tierDef(s.pvp.tier).color, w);
+    outlined(c, `${tierName(s.pvp.tier)} · R ${s.pvp.rating} · ${TEXT.record(s.pvp.wins, s.pvp.losses)}${s.cup?.badges.length ? ` · ${TEXT.cupBadges(s.cup.badges.length)}` : ''}`, cx, y + 111, FONT.body, tierDef(s.pvp.tier).color, w);
     drawRankGauge(c, { x: L.panel.x + 20, y: y + 121, w: L.panel.w - 40, h: 18 }, s.pvp);
     outlined(c, app.online ? TEXT.online : TEXT.offline, cx, y + 149, FONT.label, '#b9aed8', w);
     outlined(c, TEXT.season(seasonId(app.now), seasonDaysLeft(app.now)), cx, y + 164, FONT.body, '#fff', w);
@@ -485,6 +501,15 @@ export function drawModal(c: C, v: View, ui: Ui, app: App, t: number): void {
   } else if (m.kind === 'season') {
     drawSeason(c, ui, L.panel, app);
     ui.button(c, 'season-close', wide, TEXT.close, () => app.closeModal(), { size: 18, fill: '#d0662c' }, 1);
+  } else if (m.kind === 'result' && m.cup) {
+    const p = m.cup;
+    outlined(c, p.champion ? TEXT.cupChampion : p.won ? TEXT.cupWon : TEXT.cupLost, cx, y + 36, 34, p.won ? '#ffd23f' : '#9fb4ff', w);
+    if (!roundStrip(y + 62)) drawBall(c, cx, y + 102, 30, { base: s.base, hurt: m.won ? 0 : 0.9 });
+    line('result-reward', p.coins ? TEXT.cupPrize(p.coins, p.scrap) : p.won ? TEXT.cupNoPrize : TEXT.vs(app.foe?.nickname ?? ''), y + 149, 15, '#ffe9a8');
+    line('result-note', p.won && !p.champion ? TEXT.cupUpNext(TEXT.cupRounds[p.round + 1]) : TEXT.cupOutAt(TEXT.cupRounds[p.round], m.wins?.[0] ?? 0, m.wins?.[1] ?? 0), y + 170, FONT.body, '#fff');
+    ui.button(c, 'cup-continue', main, TEXT.cupBracket, () => app.openCup(), { size: 21, fill: '#d0662c' }, 1);
+    ui.button(c, 'result-forge', left, TEXT.forge, () => app.openForge(), { size: 16 }, 1);
+    ui.button(c, 'cup-home', right, TEXT.cupHome, () => app.closeCup(), { size: 16 }, 1);
   } else if (m.kind === 'result' && m.pvp) {
     const p = m.pvp;
     outlined(c, m.won ? TEXT.pvpWon : TEXT.pvpLost, cx, y + 34, 34, m.won ? '#ffd23f' : '#9fb4ff', w);

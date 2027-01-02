@@ -101,7 +101,7 @@ describe('progress, rewards and storage', () => {
     const s = fresh();
     win(s, 1);
     applyCupResult(s, false, [2, 3]);
-    expect(s.cup).toMatchObject({ alive: false, wins: 1, round: 1, checkpointRound: 1, lastLoss: [2, 3] });
+    expect(s.cup).toMatchObject({ alive: false, wins: 1, round: 1, checkpointRound: 1, lastLoss: [2, 3, 0] });
     expect(applyCupResult(s, true, [3, 0]).coins).toBe(0);
   });
   it('resumes at the round of 16 after a reload, also the next day', () => {

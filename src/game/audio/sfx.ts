@@ -60,7 +60,7 @@ function hiss(freq: number, dur: number, vol: number, type: BiquadFilterType = '
   s.stop(t + dur);
 }
 
-export type Sound = 'clang' | 'slash' | 'boom' | 'zap' | 'shot' | 'wall' | 'splat' | 'launch' | 'tap' | 'box' | 'win' | 'lose' | 'upgrade' | 'tick' | 'lock' | 'swap' | 'round' | 'roundWin' | 'roundLose' | 'matchWin' | 'matchLose';
+export type Sound = 'clang' | 'slash' | 'boom' | 'zap' | 'shot' | 'wall' | 'splat' | 'launch' | 'tap' | 'box' | 'win' | 'lose' | 'upgrade' | 'tick' | 'lock' | 'swap' | 'round' | 'roundWin' | 'roundLose' | 'matchWin' | 'matchLose' | 'cupAdvance' | 'trophy' | 'confetti' | 'cupOut';
 
 export function play(name: Sound): void {
   if (!ctx || muted) return;
@@ -89,6 +89,10 @@ export function play(name: Sound): void {
     case 'roundWin': [659, 988].forEach((f, i) => tone('square', f, f, 0.12, 0.15, i * 0.09)); break;
     case 'roundLose': [330, 247].forEach((f, i) => tone('triangle', f, f * 0.95, 0.18, 0.22, i * 0.1)); break;
     case 'matchWin': [523, 659, 784, 1047].forEach((f, i) => tone('triangle', f, f, 0.22, 0.3, i * 0.1)); [1047, 1319, 1568].forEach((f) => tone('square', f, f, 0.45, 0.07, 0.45)); hiss(5200, 0.4, 0.14, 'highpass'); break;
+    case 'cupAdvance': tone('sawtooth', 220, 880, 0.6, 0.12); [784, 988, 1319].forEach((f, i) => tone('triangle', f, f, 0.18, 0.2, 0.5 + i * 0.07)); break;
+    case 'trophy': [392, 523, 659, 784, 1047].forEach((f, i) => tone('square', f, f, 0.3, 0.12, i * 0.12)); [523, 659, 784].forEach((f) => tone('triangle', f, f, 0.9, 0.18, 0.65)); break;
+    case 'confetti': [0, 0.1, 0.22, 0.31, 0.45, 0.6].forEach((d, i) => tone('triangle', 1600 + i * 230, 2400 + i * 180, 0.07, 0.1, d)); hiss(6000, 0.5, 0.18, 'highpass'); break;
+    case 'cupOut': [330, 277, 220].forEach((f, i) => tone('sawtooth', f, f * 0.9, 0.4, 0.1, i * 0.22)); tone('sine', 82, 45, 0.9, 0.3, 0.55); break;
     case 'matchLose': [392, 311, 262, 196].forEach((f, i) => tone('triangle', f, f * 0.92, 0.34, 0.25, i * 0.18)); tone('sine', 98, 55, 0.7, 0.3, 0.5); break;
   }
 }

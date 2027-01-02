@@ -1,5 +1,7 @@
 /** the home screen over the attract fight: title, rank line, FIGHT!, the mode chips and the season dialog */
+import { isChampion, themeOf, weekId } from '../sim/cup';
 import { tierDef } from '../sim/rank';
+import { drawTrophy } from './cupArt';
 import { nextMilestone, nextReturnTeaser } from '../sim/retention';
 import { dailyCleared, dailyGhost, dateKey, seasonDaysLeft, seasonId } from '../sim/season';
 import { tierName } from '../i18n';
@@ -45,6 +47,14 @@ function clockIcon(c: C, x: number, y: number): void {
   c.lineWidth = 2.5; c.strokeStyle = INK; c.stroke();
 }
 
+/** the weekly cup: the theme of the week, or how far the running cup has got */
+function cupSlot(app: App): ModeSlot {
+  const cup = app.save.cup?.weekId === weekId(app.now) ? app.save.cup : null;
+  const value = !cup || (cup.alive && cup.wins === 0) ? TEXT.cupThemes[themeOf(app.now)][1]
+    : isChampion(cup) ? TEXT.cupChampShort : cup.alive ? TEXT.cupShort[cup.round] : TEXT.cupOutShort;
+  return { id: 'mode-cup', icon: (c, x, y) => drawTrophy(c, x, y, 10, true), label: TEXT.cupChip, value, fill: '#7a5318', tap: () => app.openCup() };
+}
+
 /** the chips of the home screen, in order; four fit */
 export function modeSlots(app: App, t: number): ModeSlot[] {
   const date = dateKey(app.now);
@@ -78,6 +88,7 @@ export function modeSlots(app: App, t: number): ModeSlot[] {
       fill: '#2c2342',
       progress: goal?.ratio,
     },
+    cupSlot(app),
   ];
 }
 

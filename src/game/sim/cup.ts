@@ -55,8 +55,8 @@ export interface CupState {
   revived: boolean;
   /** lab week only: a build of any parts, lent for the cup */
   rental: PresetParts | null;
-  /** score of the match that knocked the player out */
-  lastLoss: [number, number] | null;
+  /** the match that knocked the player out: rounds won, rounds lost, the opponent's build that won most */
+  lastLoss: [number, number, number] | null;
 }
 
 const DAY = 86400_000;
@@ -222,7 +222,7 @@ export function cupMatch(s: SaveData, seed: number): MatchState {
 
 export interface CupReward { round: number; won: boolean; coins: number; scrap: number; champion: boolean; badge: string | null }
 
-export function applyCupResult(s: SaveData, won: boolean, score: [number, number]): CupReward {
+export function applyCupResult(s: SaveData, won: boolean, score: [number, number], killer = 0): CupReward {
   const c = s.cup!;
   const round = c.round;
   const out: CupReward = { round, won, coins: 0, scrap: 0, champion: false, badge: null };
@@ -230,7 +230,7 @@ export function applyCupResult(s: SaveData, won: boolean, score: [number, number
   if (!won) {
     c.alive = false;
     c.checkpointRound = round;
-    c.lastLoss = [score[0], score[1]];
+    c.lastLoss = [score[0], score[1], killer];
     return out;
   }
   c.wins++;
@@ -364,6 +364,6 @@ export function sanitizeCup(raw: unknown): CupState | null {
     paid: Math.max(wins, whole(r.paid, 0, CUP_ROUNDS)),
     revived: r.revived === true,
     rental: sanitizeRental(r.rental),
-    lastLoss: loss ? [whole(loss[0], 0, 3), whole(loss[1], 0, 3)] : null,
+    lastLoss: loss ? [whole(loss[0], 0, 3), whole(loss[1], 0, 3), whole(loss[2], 0, 2)] : null,
   };
 }

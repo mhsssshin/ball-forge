@@ -14,6 +14,8 @@ import { categoryOf } from './game/sim/data';
 import { detectLang, pageText, partName, setLang, type Lang } from './game/i18n';
 import { volumeAt } from './game/render/settingsArt';
 import { settingsLayout } from './game/render/layout';
+import { applyCupResult, cupMatch, cycleRental, ensureCup, nextOpponent, restartCup, retryCheckpoint, revive } from './game/sim/cup';
+import { GROW_SEC, drawCup } from './game/render/cupArt';
 import { pickGhost, type Ghost } from './game/sim/ghost';
 import { AIM_TICKS, choosePreset, intervene, launch, stepMatch } from './game/sim/match';
 import { addPreset, deletePreset, renamePreset, selectPreset, swapLineup } from './game/sim/presets';
@@ -54,7 +56,10 @@ let holdWrites = wantsCloud;
 const ghosts = createGhostService();
 const fx = new Fx();
 const ui = new Ui();
-let screen: 'battle' | 'forge' = 'battle';
+let screen: 'battle' | 'forge' | 'cup' = 'battle';
+/** what the cup screen still has to show off when it is next opened */
+let cupNews: 'grow' | 'champion' | null = null;
+let confettiDue = false;
 let aim: number | null = null;
 let endTimer = -1;
 let settled = false;
@@ -112,6 +117,7 @@ function demoMatch(): MatchState {
 
 function reset(m: MatchState): void {
   app.match = m;
+  app.cupRound = null;
   fx.reset();
   aim = null;
   endTimer = -1;
@@ -323,6 +329,90 @@ const app: App = {
     if (!app.match.roster || app.match.presetIndex === i || !choosePreset(app.match, i)) return;
     fx.reset();
     play('swap');
+  },
+  cupView: { mini: false, grow: -1, ceremony: -1 },
+  cupRound: null,
+  openCup() {
+    if (app.modal?.kind === 'offline') return;
+    ensureCup(save, Date.now(), ghosts.pool());
+    screen = 'cup';
+    app.intro = false;
+    app.modal = app.dailyDate = null;
+    resultModal = null;
+    endTimer = -1;
+    aiming.on = false;
+    save.onboarded = true;
+    const news = cupNews;
+    cupNews = null;
+    app.cupView.grow = news === 'grow' ? 0 : -1;
+    app.cupView.ceremony = news === 'champion' ? 0 : -1;
+    confettiDue = news === 'champion';
+    persist();
+    platform.gameplayStop();
+    play(news === 'grow' ? 'cupAdvance' : news === 'champion' ? 'trophy' : save.cup!.alive ? 'tap' : 'cupOut');
+    if (news === 'champion') platform.happytime();
+  },
+  closeCup() {
+    screen = 'battle';
+    app.intro = true;
+    app.modal = app.foe = app.dailyDate = null;
+    resultModal = null;
+    endTimer = -1;
+    reset(demoMatch());
+    play('tap');
+  },
+  cupToggle() {
+    app.cupView.mini = !app.cupView.mini;
+    play('tap');
+  },
+  cupChallenge() {
+    // a tab left open over Monday: the new cup is shown before anything is fought
+    const before = save.cup?.weekId;
+    const cup = ensureCup(save, Date.now(), ghosts.pool());
+    if (cup.weekId !== before) return persist();
+    if (!cup.alive || cup.wins >= 5) return;
+    const o = nextOpponent(cup);
+    matchSeed = (Math.imul(matchSeed, 1664525) + 1013904223) >>> 0;
+    screen = 'battle';
+    app.modal = app.dailyDate = null;
+    app.intro = false;
+    // only for the name and tier of the enemy panel: cup matches never touch the ranking
+    app.foe = { playerId: `cup-${cup.round}`, nickname: o.nickname, build: o.lineup[0], rating: o.power, wins: 0, losses: 0, tier: o.tier, source: 'seed' };
+    reset(cupMatch(save, matchSeed));
+    app.cupRound = cup.round;
+    banner = { text: TEXT.versus(o.nickname, TEXT.cupShort[cup.round]), t: 1.6 };
+    persist();
+    platform.gameplayStart();
+    play('launch');
+  },
+  cupRetry() {
+    if (!save.cup || !retryCheckpoint(save.cup, Date.now())) return;
+    persist();
+    play('upgrade');
+  },
+  cupRevive() {
+    const cup = save.cup;
+    if (!cup || !platform.adsAvailable || cup.alive || cup.revived) return;
+    void platform.rewarded(() => { paused = true; setMuted(true); }).then((ok) => {
+      paused = false;
+      setMuted(save.muted);
+      if (ok && save.cup === cup && revive(cup)) { persist(); play('upgrade'); }
+    });
+  },
+  cupRestart() {
+    if (!save.cup) return;
+    restartCup(save.cup);
+    persist();
+    play('swap');
+  },
+  cupRent(slot) {
+    cycleRental(save, slot);
+    persist();
+    play('swap');
+  },
+  cupCelebrated() {
+    app.cupView.ceremony = -1;
+    play('tap');
   },
   openSettings() {
     app.modal = { kind: 'settings' };
@@ -573,7 +663,12 @@ function onEvents(events: SimEvent[], demo: boolean): void {
       syncSeason();
       const many = m.roundsToWin > 1;
       const rounds = many ? { rounds: [...m.roundLog], wins: [...m.wins] as [number, number] } : {};
-      if (app.dailyDate) {
+      if (app.cupRound !== null) {
+        const beat = [0, 1, 2].map((i) => m.roundLog.filter((x) => x.winner === 1 && x.foeIndex === i).length);
+        const p = applyCupResult(save, won, [m.wins[0], m.wins[1]], beat.indexOf(Math.max(...beat)));
+        cupNews = p.champion ? 'champion' : p.won ? 'grow' : null;
+        resultModal = { kind: 'result', won, coins: p.coins, unlocked: null, doubled: false, cup: p, ...rounds };
+      } else if (app.dailyDate) {
         const d = applyDailyResult(save, app.dailyDate, won);
         resultModal = { kind: 'result', won, coins: d.coins, unlocked: null, doubled: false, daily: d, ...rounds };
       } else if (app.foe) {
@@ -650,6 +745,7 @@ function render(): void {
   drawBackdrop(c, view.W, view.H, clock);
   ui.begin();
   if (screen === 'forge') drawForge(c, view, ui, app, clock);
+  else if (screen === 'cup') drawCup(c, view, ui, app, clock);
   else {
     const a = battleLayout(view).arena;
     drawScene(c, app.match.sim, fx, a, clock);
@@ -712,6 +808,15 @@ function advance(dt: number): void {
   if (pops[0] && (pops[0].t -= dt) <= 0) pops.shift();
   if (app.claim && (app.claim.t -= dt) <= 0) app.claim = null;
   spin(dt);
+  if (screen === 'cup') {
+    const v = app.cupView;
+    // the line grows, then the next card bounces in; after that nothing moves
+    if (v.grow >= 0 && (v.grow += dt) > GROW_SEC + 0.35) v.grow = -1;
+    if (v.ceremony >= 0) {
+      v.ceremony = Math.min(10, v.ceremony + dt);
+      if (confettiDue && v.ceremony > 0.75) { confettiDue = false; play('confetti'); }
+    }
+  }
   showReport();
   if (endTimer >= 0 && screen === 'battle') {
     endTimer -= dt;
@@ -823,11 +928,16 @@ window.addEventListener('keydown', (e) => {
   unlockAudio();
   if (app.intro && !app.modal) app.fight();
   else if (app.modal?.kind === 'result') {
-    if (app.modal.pvp) app.openPvp();
+    if (app.modal.cup) app.openCup();
+    else if (app.modal.pvp) app.openPvp();
     else if (app.modal.daily && !dailyCleared(save, dateKey(Date.now()))) app.openDaily();
     else app.restart();
   }
   else if (app.modal?.kind === 'roulette') app.startPvp();
+  else if (screen === 'cup' && !app.modal) {
+    if (app.cupView.ceremony >= 0) app.cupCelebrated();
+    else app.cupChallenge();
+  }
   else if (screen === 'battle' && !app.modal && app.match.phase === 'aim' && launch(app.match, aim ?? -Math.PI / 2)) onEvents(app.match.sim.events.splice(0), false);
 });
 
@@ -896,6 +1006,7 @@ async function boot(): Promise<void> {
   (window as unknown as Record<string, unknown>)[TEST_HOOK] = {
     gameId: GAME_ID,
     get screen() { return app.intro ? 'intro' : screen; },
+    get cup() { return { ...app.cupView, round: app.cupRound }; },
     get modal() { return app.modal?.kind ?? null; },
     get save() { return structuredClone(save); },
     get forge() { return { slot: app.slot, pick: app.pick, scroll: app.scroll, scrollMax: app.scrollMax }; },
