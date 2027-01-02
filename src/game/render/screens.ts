@@ -421,12 +421,13 @@ export function drawModal(c: C, v: View, ui: Ui, app: App, t: number): void {
   if (m.kind === 'preset' || m.kind === 'preset-new') return drawPresetModal(c, v, ui, app, m);
   const rounds = m.kind === 'result' ? m.rounds : undefined;
   const streakLine = m.kind === 'result' && m.streak ? winStreakText(m.streak) : '';
-  // the win streak gets a line of its own, only when there is one
-  // results carry the play time chip on a line above the buttons
-  const chip = m.kind === 'result' ? 22 : 0;
+  // results carry the play time chip on a line above the buttons, clear of the text over it
+  const chip = m.kind === 'result' ? 32 : 0;
   // the second chance gets a row of its own above the usual buttons
-  const rescue = m.kind === 'result' && m.rescue ? 60 : 0;
-  const L = modalLayout(v, (m.kind === 'offline' ? 372 : m.kind === 'result' && m.pvp ? 340 : m.kind === 'roulette' || m.kind === 'profile' ? 376 : m.kind === 'season' ? 330 : 300) + (streakLine ? 20 : 0) + chip + rescue);
+  const rescue = m.kind === 'result' && m.rescue ? 54 : 0;
+  // the win streak gets a line of its own, only when there is one
+  const streakRow = !streakLine ? 0 : m.kind === 'result' && m.pvp ? 18 : 20;
+  const L = modalLayout(v, (m.kind === 'offline' ? 372 : m.kind === 'result' && m.pvp ? 330 : m.kind === 'roulette' || m.kind === 'profile' ? 376 : m.kind === 'season' ? 330 : 300) + streakRow + chip + rescue);
   const s = app.save;
   c.fillStyle = '#0b0712bb';
   c.fillRect(0, 0, v.W, v.H);
@@ -446,8 +447,13 @@ export function drawModal(c: C, v: View, ui: Ui, app: App, t: number): void {
     drawRoundResult(c, ui, { x: L.panel.x + 16, y: top, w: L.panel.w - 32, h: 70 }, rounds, m.wins!);
     return true;
   };
-  if (chip) drawMilestoneChip(c, ui, { x: main.x, y: main.y - rescue - 22, w: main.w, h: 18 }, app, 1);
-  if (rescue) ui.button(c, 'second-chance', { x: main.x, y: main.y - rescue, w: main.w, h: main.h }, TEXT.rescue, () => app.secondChance(), { size: 20, sub: TEXT.rescueSub, fill: '#2f8a6a' }, 1);
+  if (chip) drawMilestoneChip(c, ui, { x: main.x, y: main.y - rescue - 24, w: main.w, h: 18 }, app, 1);
+  if (rescue) ui.button(c, 'second-chance', { x: main.x, y: main.y - rescue, w: main.w, h: 50 }, TEXT.rescue, () => app.secondChance(), { size: 20, sub: TEXT.rescueSub, fill: '#2f8a6a' }, 1);
+  // a line of result text, registered so that nothing may be laid over it
+  const line = (id: string, text: string, ly: number, size: number, color: string, width = w): void => {
+    ui.region(id, { x: cx - width / 2, y: ly - size / 2 - 1, w: width, h: size + 2 }, 1);
+    outlined(c, text, cx, ly, size, color, width);
+  };
   if (m.kind === 'roulette') {
     const locked = m.lock >= 0;
     outlined(c, locked ? TEXT.locking : TEXT.searching, cx, y + 30, locked ? 32 * (1 + Math.max(0, 0.2 - m.lock)) : 22, locked ? '#ffd23f' : '#fff', w);
@@ -483,13 +489,15 @@ export function drawModal(c: C, v: View, ui: Ui, app: App, t: number): void {
     const p = m.pvp;
     outlined(c, m.won ? TEXT.pvpWon : TEXT.pvpLost, cx, y + 34, 34, m.won ? '#ffd23f' : '#9fb4ff', w);
     if (!roundStrip(y + 53)) drawBall(c, cx, y + 89, 26, { base: s.base, hurt: m.won ? 0 : 0.9 });
-    outlined(c, `${TEXT.vs(app.foe?.nickname ?? '')}  ·  ${TEXT.coins(m.coins, m.doubled)}`, cx, y + 131, 14, '#ffe9a8', w);
-    outlined(c, TEXT.rating(p.delta, s.pvp.rating), cx, y + 154, 18, p.delta >= 0 ? '#4de1ff' : '#ff9aa8', w);
+    line('result-reward', `${TEXT.vs(app.foe?.nickname ?? '')}  ·  ${TEXT.coins(m.coins, m.doubled)}`, y + 135, 14, '#ffe9a8');
+    line('result-rating', TEXT.rating(p.delta, s.pvp.rating), y + 156, 18, p.delta >= 0 ? '#4de1ff' : '#ff9aa8');
     const moved = tierIndex(p.tierAfter) - tierIndex(p.tierBefore);
-    drawTierBadge(c, p.tierAfter, L.panel.x + 34, y + 179, 11);
-    outlined(c, moved > 0 ? TEXT.promoted(tierName(p.tierAfter)) : moved < 0 ? TEXT.demoted(tierName(p.tierAfter)) : tierName(p.tierAfter), cx, y + 179, 14, tierDef(p.tierAfter).color, w - 60);
-    drawRankGauge(c, { x: L.panel.x + 20, y: y + 192, w: L.panel.w - 40, h: 18 }, s.pvp);
-    if (streakLine) outlined(c, streakLine, cx, y + 223, FONT.body, '#ffd23f', w);
+    drawTierBadge(c, p.tierAfter, L.panel.x + 34, y + 178, 11);
+    line('result-tier', moved > 0 ? TEXT.promoted(tierName(p.tierAfter)) : moved < 0 ? TEXT.demoted(tierName(p.tierAfter)) : tierName(p.tierAfter), y + 178, 14, tierDef(p.tierAfter).color, w - 60);
+    const gauge = { x: L.panel.x + 20, y: y + 190, w: L.panel.w - 40, h: 18 };
+    ui.region('result-gauge', gauge, 1);
+    drawRankGauge(c, gauge, s.pvp);
+    if (streakLine) line('result-streak', streakLine, y + 220, FONT.body, '#ffd23f');
     ui.button(c, 'pvp-again', main, TEXT.pvpAgain, () => app.openPvp(), { size: 21, fill: '#8a3fc4' }, 1);
     ui.button(c, 'result-forge', left, TEXT.forge, () => app.openForge(), { size: 16 }, 1);
     if (app.ads && !m.doubled) ui.button(c, 'ad-double', right, TEXT.adDouble, () => app.doubleCoins(), { size: 14, fill: '#3f6a9a' }, 1);
@@ -499,8 +507,8 @@ export function drawModal(c: C, v: View, ui: Ui, app: App, t: number): void {
     const done = dailyCleared(s, dateKey(app.now));
     outlined(c, m.won ? TEXT.dailyWon : TEXT.dailyLost, cx, y + 36, 36, m.won ? '#ffd23f' : '#9fb4ff', w);
     if (!roundStrip(y + 62)) drawBall(c, cx, y + 102, 30, { base: s.base, hurt: m.won ? 0 : 0.9 });
-    outlined(c, d.claimed ? TEXT.dailyPaid(d.coins, d.scrap) : m.won ? TEXT.dailyAlready : TEXT.dailyLocked, cx, y + 148, 15, '#ffe9a8', w);
-    outlined(c, `${TEXT.vs(app.foe?.nickname ?? '')} · ${done ? TEXT.dailyDone : TEXT.dailyPrize}`, cx, y + 170, 12, '#fff', w);
+    line('result-reward', d.claimed ? TEXT.dailyPaid(d.coins, d.scrap) : m.won ? TEXT.dailyAlready : TEXT.dailyLocked, y + 149, 15, '#ffe9a8');
+    line('result-note', `${TEXT.vs(app.foe?.nickname ?? '')} · ${done ? TEXT.dailyDone : TEXT.dailyPrize}`, y + 170, 12, '#fff');
     if (done) ui.button(c, 'retry', main, TEXT.champion, () => app.restart(), { size: 20, fill: '#d0662c' }, 1);
     else ui.button(c, 'daily-again', main, TEXT.dailyAgain, () => app.openDaily(), { size: 21, fill: '#b8476f' }, 1);
     ui.button(c, 'result-forge', left, TEXT.forge, () => app.openForge(), { size: 16 }, 1);
@@ -510,9 +518,9 @@ export function drawModal(c: C, v: View, ui: Ui, app: App, t: number): void {
     outlined(c, m.won ? TEXT.victory : TEXT.defeat, cx, y + 36, 42, m.won ? '#ffd23f' : '#9fb4ff', w);
     const l = playerLoadout(s);
     if (!roundStrip(y + 62)) drawBall(c, cx, y + 102, 30, { base: l.base, hurt: m.won ? 0 : 0.9 });
-    outlined(c, `${TEXT.coins(m.coins, m.doubled)}  ·  ${TEXT.owned(s.coins)}`, cx, y + 148, 15, '#ffe9a8', w);
-    outlined(c, m.unlocked ? TEXT.nextChallenger(m.unlocked) : m.won ? TEXT.championDown : TEXT.tryAnother, cx, y + 170, FONT.body, '#fff', w);
-    if (streakLine) outlined(c, streakLine, cx, y + 187, FONT.body, '#ffd23f', w);
+    line('result-reward', `${TEXT.coins(m.coins, m.doubled)}  ·  ${TEXT.owned(s.coins)}`, y + 149, 15, '#ffe9a8');
+    line('result-note', m.unlocked ? TEXT.nextChallenger(m.unlocked) : m.won ? TEXT.championDown : TEXT.tryAnother, y + 170, FONT.body, '#fff');
+    if (streakLine) line('result-streak', streakLine, y + 189, FONT.body, '#ffd23f');
     const free = m.won && !s.firstBox;
     if (free) ui.button(c, 'result-box', main, TEXT.openFreeCrate, () => app.openBox(), { size: 19, fill: '#b8476f' }, 1);
     else ui.button(c, 'retry', main, m.unlocked ? TEXT.nextFight : TEXT.retry, () => app.restart(), { size: 21, fill: '#d0662c' }, 1);

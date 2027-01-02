@@ -155,7 +155,7 @@ async function rookie(browser, port, want) {
   const { page, errors } = await open(browser, port, SAVES.rookie);
   const cam = camera(page, 'fight', want === 'fight', 44);
   await cam.shots(13);
-  await tap(page, 'checkin');
+  await tap(page, 'mode-checkin');
   await cam.shots(25);
   await tap(page, 'fight');
   await aim(page, cam, -60, 14);
@@ -165,7 +165,7 @@ async function rookie(browser, port, want) {
   await tap(page, 'result-box');
   await cam.shots(22);
   if (want === 'fight') {
-    cam.expect('DAY 1 STREAK · TAP TO CLAIM', 'FIGHT!', 'Drag to aim · release to fire', 'DASH!', 'RAM!', 'K.O!', 'VICTORY!', /^\+\d+ coins {2}·/, 'NEW PART!');
+    cam.expect('DAY 1', 'FIGHT!', 'Drag to aim · release to fire', 'DASH!', 'RAM!', 'K.O!', 'VICTORY!', /^\+\d+ coins {2}·/, 'NEW PART!');
     check(!errors.length, errors.join());
     return [cam, tail(over)];
   }

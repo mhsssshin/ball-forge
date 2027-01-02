@@ -68,6 +68,26 @@ async function checkText(page, tag) {
   return smallest;
 }
 
+/** nothing on the top layer may be clipped or overlap, and result text keeps 4 px off the chip and the buttons */
+async function checkLayout(page, tag) {
+  const { widgets, view } = await page.evaluate(() => ({ widgets: window.__bf.widgets, view: window.__bf.view }));
+  const top = Math.max(...widgets.map((x) => x.layer));
+  const live = widgets.filter((x) => x.layer === top && x.w > 0);
+  for (let i = 0; i < live.length; i++) {
+    const a = live[i];
+    if (a.x < -0.5 || a.y < -0.5 || a.x + a.w > view.W + 0.5 || a.y + a.h > view.H + 0.5) failures.push(`${tag}: ${a.id} clipped`);
+    // FIGHT! sits on the arena by design, on its own layer
+    for (let k = i + 1; k < live.length; k++) {
+      const b = live[k];
+      if (a.x < b.x + b.w - 0.5 && b.x < a.x + a.w - 0.5 && a.y < b.y + b.h - 0.5 && b.y < a.y + a.h - 0.5) failures.push(`${tag}: ${a.id} overlaps ${b.id}`);
+    }
+  }
+  const chip = live.find((x) => x.id === 'milestone');
+  if (!chip || !top) return;
+  for (const r of live.filter((x) => x.id.startsWith('result-') && x.y < chip.y)) if (chip.y - (r.y + r.h) < 4) failures.push(`${tag}: ${r.id} is ${(chip.y - r.y - r.h).toFixed(1)}px from the chip`);
+  for (const b of live.filter((x) => x.enabled && x.y > chip.y)) if (b.y - (chip.y + chip.h) < 4) failures.push(`${tag}: chip is ${(b.y - chip.y - chip.h).toFixed(1)}px from ${b.id}`);
+}
+
 for (const [w, h, touch] of pass === 'daily' ? [] : picked) {
   const tag = `${w}x${h}`;
   // the language follows the browser: this pass expects the English screens
@@ -90,18 +110,7 @@ for (const [w, h, touch] of pass === 'daily' ? [] : picked) {
 
   const check = async (name) => {
     await page.waitForTimeout(150);
-    const { widgets, view } = await page.evaluate(() => ({ widgets: window.__bf.widgets, view: window.__bf.view }));
-    const top = Math.max(...widgets.map((x) => x.layer));
-    const live = widgets.filter((x) => x.layer === top && x.w > 0);
-    for (let i = 0; i < live.length; i++) {
-      const a = live[i];
-      if (a.x < -0.5 || a.y < -0.5 || a.x + a.w > view.W + 0.5 || a.y + a.h > view.H + 0.5) failures.push(`${tag} ${name}: ${a.id} clipped`);
-      // FIGHT! sits on the arena by design, on its own layer
-      for (let k = i + 1; k < live.length; k++) {
-        const b = live[k];
-        if (a.x < b.x + b.w - 0.5 && b.x < a.x + a.w - 0.5 && a.y < b.y + b.h - 0.5 && b.y < a.y + a.h - 0.5) failures.push(`${tag} ${name}: ${a.id} overlaps ${b.id}`);
-      }
-    }
+    await checkLayout(page, `${tag} ${name}`);
     await page.screenshot({ path: `e2e/out/${tag}-${name}.png` });
   };
   /** blocks that must be registered, or the overlap check above would not see them */
@@ -155,10 +164,21 @@ for (const [w, h, touch] of pass === 'daily' ? [] : picked) {
   };
 
   await check('1-intro');
-  await expectWidgets('1-intro', ['tier', 'checkin', 'fight', 'notice']);
-  // the check-in: one tap pays day 1, a second tap on the same card pays nothing
-  await tap('checkin');
-  const card = await page.evaluate(() => window.__bf.widgets.find((x) => x.id === 'checkin'));
+  await expectWidgets('1-intro', ['rank-badge', 'fight', 'mode-daily', 'mode-checkin', 'mode-milestone', 'gear']);
+  const extra = await page.evaluate(() => window.__bf.widgets.filter((x) => ['tier', 'daily', 'daily-card', 'gear-home', 'notice', 'milestone'].includes(x.id)).map((x) => x.id));
+  if (extra.length) failures.push(`${tag} the intro still shows ${extra}`);
+  // the season dialog of the rank line, and the upload notice inside the settings
+  await tap('rank-badge');
+  await check('1-season');
+  await expectWidgets('1-season', ['season-info', 'season-close']);
+  await tap('season-close');
+  await tap('gear');
+  await check('1-settings');
+  await expectWidgets('1-settings', ['notice', 'settings-close']);
+  await tap('settings-close');
+  // the check-in: one tap pays day 1, a second tap on the same chip pays nothing
+  await tap('mode-checkin');
+  const card = await page.evaluate(() => window.__bf.widgets.find((x) => x.id === 'mode-checkin'));
   const [cardX, cardY] = await point(card.x + card.w / 2, card.y + card.h / 2);
   await check('1a-claiming');
   if (touch) await page.touchscreen.tap(cardX, cardY); else await page.mouse.click(cardX, cardY);
@@ -166,7 +186,7 @@ for (const [w, h, touch] of pass === 'daily' ? [] : picked) {
   await check('1b-claimed');
   const paid = await page.evaluate(() => ({ coins: window.__bf.save.coins, checkin: window.__bf.save.checkin, claimed: window.__bf.checkin.claimed, screen: window.__bf.screen }));
   if (paid.coins !== 25 || paid.checkin.streak !== 1 || !paid.claimed || paid.screen !== 'intro') failures.push(`${tag} check-in wrong ${JSON.stringify(paid)}`);
-  if (!(await page.evaluate(() => window.__bf.widgets.some((x) => x.id === 'daily-card')))) failures.push(`${tag} no daily card on the intro`);
+  if (!(await page.evaluate(() => window.__bf.widgets.some((x) => x.id === 'mode-daily' && x.enabled)))) failures.push(`${tag} no daily chip on the intro`);
   if ((await dashState()).on) failures.push(`${tag} dash usable on the intro`);
   const t0 = Date.now();
   await tap('fight');
@@ -197,6 +217,7 @@ for (const [w, h, touch] of pass === 'daily' ? [] : picked) {
   const won = await page.evaluate(() => window.__bf.save.wins);
   if (won !== 1) failures.push(`${tag} first fight was not won`);
   await check('4-result');
+  await expectWidgets('4-result', ['result-reward', 'result-note', 'milestone']);
   await tap('result-box');
   await page.waitForFunction(() => window.__bf.modal === 'box');
   const boxSec = (Date.now() - t0) / 1000;
@@ -365,7 +386,7 @@ for (const [w, h, touch] of pass === 'daily' ? [] : picked) {
   if ((await page.evaluate(() => window.__bf.match.roundsToWin)) !== 3) failures.push(`${tag} ghost match is not best of five`);
   await page.waitForFunction(() => window.__bf.modal === 'result', null, { timeout: 240000 });
   await check('9e-pvp-result');
-  await expectWidgets('9e-pvp-result', ['round-strip']);
+  await expectWidgets('9e-pvp-result', ['round-strip', 'result-reward', 'result-rating', 'result-gauge', 'milestone']);
   const log = await page.evaluate(() => window.__bf.match.roundLog);
   if (log.length < 3 || log.some((e, i) => i > 1 && e.presetIndex === log[i - 1].presetIndex && e.presetIndex === log[i - 2].presetIndex)) failures.push(`${tag} round log wrong ${JSON.stringify(log)}`);
   const ranked = await page.evaluate(() => window.__bf.save.pvp);
@@ -459,7 +480,7 @@ for (const [w, h, touch] of pass === 'main' ? [] : picked) {
   // day 3 in a row pays the milestone, and the card then announces day 4
   const claim = async (streak, coins, scrap) => {
     const a = await state();
-    await tap('checkin');
+    await tap('mode-checkin');
     const b = await state();
     const t = await page.evaluate(() => window.__bf.checkin);
     if (b.coins - a.coins !== coins || b.scrap - a.scrap !== scrap || t.today.streak !== streak || !t.claimed) failures.push(`${tag}: check-in day ${streak} wrong ${JSON.stringify([a, b, t])}`);
@@ -469,9 +490,10 @@ for (const [w, h, touch] of pass === 'main' ? [] : picked) {
   await page.waitForTimeout(1800);
   await page.screenshot({ path: `e2e/out/${w}x${h}-11b-day3-claimed.png` });
   const before = await state();
-  await tap('daily-card');
+  await tap('mode-daily');
   await finish();
   await page.waitForTimeout(150);
+  await checkLayout(page, `${tag} daily result`);
   await page.screenshot({ path: `e2e/out/${w}x${h}-12-daily-result.png` });
   const won = await state();
   if (!won.cleared || won.coins - before.coins !== 60 || won.scrap - before.scrap !== 10) failures.push(`${tag}: reward wrong ${JSON.stringify([before, won])}`);
@@ -486,6 +508,7 @@ for (const [w, h, touch] of pass === 'main' ? [] : picked) {
   await page.waitForFunction(() => !window.__bf.modal);
   await finish();
   await page.waitForTimeout(150);
+  await checkLayout(page, `${tag} win streak`);
   await page.screenshot({ path: `e2e/out/${w}x${h}-12b-win-streak.png` });
   const champ = await page.evaluate(() => ({ won: window.__bf.match.winner === 0, streak: window.__bf.save.winStreak, coins: window.__bf.save.coins }));
   const gain = champ.coins - again.coins;
@@ -518,6 +541,23 @@ for (const [w, h, touch] of pass === 'main' ? [] : picked) {
   await checkText(page, `${tag} new season`);
   summary.push(`${tag}: ${before.date} ${before.nickname} won +60/+10 once, ${next.date} ${next.nickname}`);
   await context.close();
+  // a lost best of five offers the second chance: the tallest campaign result
+  const loser = await browser.newContext({ viewport: { width: w, height: h }, hasTouch: touch, locale: 'en-US' });
+  await loser.addInitScript((s) => localStorage.setItem('ball_forge_save_v1', JSON.stringify({ ...s, lastSeen: Date.now() })), { v: 2, onboarded: true, firstBox: true, wins: 5, unlocked: 10, stage: 10, seed: 7 });
+  await loser.addInitScript(watchCanvas);
+  const lost = await loser.newPage();
+  lost.on('pageerror', (e) => failures.push(`${tag} pageerror ${e.message}`));
+  await lost.goto(`http://localhost:${PORT}/`);
+  await lost.waitForFunction(() => window.__bf && window.__bf.widgets.some((x) => x.id === 'fight'));
+  const [fx, fy] = await lost.evaluate(() => { const v = window.__bf.view, r = window.__bf.widgets.find((x) => x.id === 'fight'); return [v.ox + (r.x + r.w / 2) * v.scale, v.oy + (r.y + r.h / 2) * v.scale]; });
+  if (touch) await lost.touchscreen.tap(fx, fy); else await lost.mouse.click(fx, fy);
+  await lost.waitForFunction(() => window.__bf.modal === 'result', null, { timeout: 240000 });
+  await lost.waitForTimeout(150);
+  await checkLayout(lost, `${tag} loss`);
+  if (!(await lost.evaluate(() => window.__bf.widgets.some((x) => x.id === 'second-chance')))) failures.push(`${tag}: no second chance after the loss`);
+  await lost.screenshot({ path: `e2e/out/${w}x${h}-15-loss.png` });
+  await checkText(lost, `${tag} loss`);
+  await loser.close();
 }
 
 await browser.close();
