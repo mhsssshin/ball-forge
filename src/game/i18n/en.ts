@@ -84,6 +84,16 @@ export const TEXT = {
     charge: (mult: string): string => `CHARGE x${mult}`,
   },
 
+  // home chips and season dialog
+  chipGhost: 'GHOST',
+  chipDone: 'DONE',
+  chipCheckin: (streak: number): string => `DAY ${streak}`,
+  chipTomorrow: (coins: number): string => `NEXT +${coins}`,
+  chipPlay: (min: number): string => `PLAY ${min} MIN`,
+  chipPlayAll: 'PLAY GOALS',
+  seasonTitle: 'SEASON',
+  noLastSeason: 'No last season record',
+
   // season and daily ghost
   season: (id: string, days: number): string => `SEASON ${id} · ${days}d left`,
   seasonBest: (tier: string, rating: number): string => `Season best ${tier} · R ${rating}`,

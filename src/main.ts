@@ -6,8 +6,9 @@ import { CARD_GAP, CARD_H, abilityCells, battleLayout,computeView, forgeLayout, 
 import { drawScene } from './game/render/scene';
 import { circle, ink, poly } from './game/render/shapes';
 import { tierFrame } from './game/render/pvpArt';
+import { drawIntro } from './game/render/homeArt';
 import { TEXT, rewardText } from './game/render/strings';
-import { AUTO_FIGHT_SECONDS, CLAIM_SECONDS, SPIN_SECONDS, drawBattleHud, drawCheckinCard, drawDailyCard, drawMilestoneChip, drawForge, drawGhostNotice, drawModal, drawTierCard, idsFor, reelPos, type App, type Modal } from './game/render/screens';
+import { AUTO_FIGHT_SECONDS, CLAIM_SECONDS, SPIN_SECONDS, drawBattleHud, drawForge, drawGhostNotice, drawModal, idsFor, reelPos, type App, type Modal } from './game/render/screens';
 import { Ui, box } from './game/render/ui';
 import { categoryOf } from './game/sim/data';
 import { detectLang, pageText, partName, setLang, type Lang } from './game/i18n';
@@ -213,6 +214,10 @@ const app: App = {
     persist();
     platform.gameplayStart();
     play('launch');
+  },
+  openSeason() {
+    app.modal = { kind: 'season' };
+    play('tap');
   },
   openProfile() {
     app.modal = { kind: 'profile' };
@@ -651,26 +656,10 @@ function render(): void {
     drawBattleHud(c, view, ui, app, fx);
     if (app.intro || app.foe) tierFrame(c, a, save.pvp.tier, 4, 1);
     if (app.intro) {
-      const cards = introCards(a);
-      // the attract fight steps back so that the title and cards read first
-      const dim = c.createLinearGradient(0, a.y, 0, a.y + a.h);
-      dim.addColorStop(0, '#0b0712b0'); dim.addColorStop(0.25, '#0b071240'); dim.addColorStop(0.75, '#0b071240'); dim.addColorStop(1, '#0b0712a0');
-      c.fillStyle = dim;
-      c.fillRect(a.x, a.y, a.w, a.h);
-      drawTierCard(c, ui, cards.tier, app);
-      drawDailyCard(c, ui, cards.daily, app, clock);
-      drawCheckinCard(c, ui, cards.checkin, app, clock);
+      drawIntro(c, ui, a, app, clock);
       gearButton(c, ui, 'gear-home', homeGear(a), () => app.openSettings());
-      // the chip shares the title block; on the smallest arena the title shrinks to make room
-      const th = cards.title.h - 18;
-      outlined(c, TEXT.title, a.x + a.w / 2, cards.title.y + th / 2 + 2, Math.min(36, th + 1), '#ffd23f', a.w - 96);
-      const cw = Math.min(a.w - 100, 260);
-      drawMilestoneChip(c, ui, { x: a.x + (a.w - cw) / 2, y: cards.title.y + cards.title.h - 17, w: cw, h: 16 }, app);
-      const pulse = 1 + Math.sin(clock * 6) * 0.04;
-      const f = cards.fight, w = f.w * pulse, h = f.h * pulse;
-      ui.button(c, 'fight', { x: f.x + (f.w - w) / 2, y: f.y + (f.h - h) / 2, w, h }, TEXT.fight, () => app.fight(), { size: 34, fill: '#e2452f' });
       // the first upload follows the first fight, so it is announced before it
-      drawGhostNotice(c, ui, cards.notice);
+      drawGhostNotice(c, ui, introCards(a).notice);
     } else if (app.match.phase === 'aim' && !app.modal) drawAim(c);
     if (stripShown(app)) drawPresetStrip(c, ui, a, app);
     if (banner.t > 0) outlined(c, banner.text, a.x + a.w / 2, a.y + a.h * 0.28, 30, '#ffd23f', a.w - 16);

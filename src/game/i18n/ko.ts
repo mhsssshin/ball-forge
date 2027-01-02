@@ -85,6 +85,15 @@ export const TEXT: typeof en.TEXT = {
   equipped: (part) => `${part} 장착!`,
   fx: { bigHit: '쾅!', blast: '펑!', ram: '돌진!', ko: 'K.O!', pull: '끌림!', slow: '둔화!', split: '분열!', dodge: '회피!', boost: '가속!', coin: '+1 코인', charge: (mult) => `충전 x${mult}` },
 
+  chipGhost: '오늘의 고스트',
+  chipDone: '완료',
+  chipCheckin: (streak) => `${streak}일 연속`,
+  chipTomorrow: (coins) => `내일 +${coins}`,
+  chipPlay: (min) => `${min}분 플레이`,
+  chipPlayAll: '플레이 보상',
+  seasonTitle: '시즌 정보',
+  noLastSeason: '지난 시즌 기록 없음',
+
   season: (id, days) => `시즌 ${id} · ${days}일 남음`,
   seasonBest: (tier, rating) => `시즌 최고 ${tier} · R ${rating}`,
   lastSeason: (id, tier, rating) => `${id} 최고 ${tier} · R ${rating}`,

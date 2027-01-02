@@ -220,10 +220,11 @@ describe('home screen', () => {
       expect(r.x >= a.x && r.y >= a.y && r.x + r.w <= a.x + a.w && r.y + r.h <= a.y + a.h).toBe(true);
       for (const o of cards.slice(i + 1)) expect(overlaps(r, o)).toBe(false);
     }
-    const { title, fight, checkin, notice } = introCards(a);
+    const { title, rank, fight, slots, notice } = introCards(a);
     expect(title.h).toBeGreaterThanOrEqual(40);
     // FIGHT! breathes by 4% around its centre
-    expect(fight.y - fight.h * 0.02).toBeGreaterThan(checkin.y + checkin.h);
-    expect(fight.y + fight.h * 1.02).toBeLessThan(notice.y);
+    expect(fight.y - fight.h * 0.02).toBeGreaterThan(rank.y + rank.h);
+    expect(fight.y + fight.h * 1.02).toBeLessThan(slots.y);
+    expect(slots.y + slots.h).toBeLessThan(notice.y);
   });
 });

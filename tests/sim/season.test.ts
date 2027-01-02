@@ -157,9 +157,9 @@ describe('places of the new widgets', () => {
       for (const b of all.slice(i + 1)) expect(overlaps(a, b)).toBe(false);
     }
     const cards = introCards(L.arena);
-    expect(overlaps(cards.tier, cards.daily)).toBe(false);
-    // the check-in card and FIGHT! follow; retention.test.ts checks the whole stack
-    expect(cards.daily.y + cards.daily.h).toBeLessThanOrEqual(cards.checkin.y);
+    expect(overlaps(cards.title, cards.rank)).toBe(false);
+    // FIGHT! and the chips follow; retention.test.ts checks the whole stack
+    expect(cards.rank.y + cards.rank.h).toBeLessThanOrEqual(cards.fight.y);
   });
   it('the dash button is at least 44 px on a 390x844 phone', () => {
     const v = computeView(390, 844);
