@@ -85,6 +85,8 @@ export function deletePreset(s: SaveData, i: number): boolean {
   if (s.presets.length <= 1 || !s.presets[i]) return false;
   syncActive(s);
   const gone = i === s.activePreset;
+  // ids are reused: a later preset must not inherit this one's horde record
+  delete s.horde.best[s.presets[i].id];
   s.presets.splice(i, 1);
   s.lineup = s.lineup.filter((x) => x !== i).map((x) => (x > i ? x - 1 : x));
   if (i < s.activePreset) s.activePreset--;

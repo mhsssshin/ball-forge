@@ -1,4 +1,5 @@
 import type { CupState } from './cup';
+import type { HordeSave } from './horde';
 import type { RankState, TierId } from './rank';
 import type { Rng } from './rng';
 
@@ -227,6 +228,8 @@ export interface SaveData {
   rescue: { date: string };
   /** the weekly cup, null until it is first opened */
   cup: CupState | null;
+  /** Horde Challenge records per preset id */
+  horde: HordeSave;
 }
 
 export interface OfflineReport {
