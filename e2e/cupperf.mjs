@@ -26,12 +26,13 @@ const sample = (page, ms) => page.evaluate((ms) => new Promise((done) => {
   requestAnimationFrame(step);
 }), ms);
 
-// `node e2e/cupperf.mjs 390x844` measures one size
+// `node e2e/cupperf.mjs 390x844 1` measures one size with one run instead of three
 const only = process.argv[2];
+const RUNS = Number(process.argv[3]) || 3;
 for (const [w, h] of [[1280, 720], [390, 844]].filter(([a, b]) => !only || only === `${a}x${b}`)) {
   const runs = { idle: [], grow: [], champion: [] };
   let ticked = 0;
-  for (let run = 0; run < 3; run++) {
+  for (let run = 0; run < RUNS; run++) {
     const context = await browser.newContext({ viewport: { width: w, height: h } });
     await context.addInitScript((s) => { if (!localStorage.getItem('ball_forge_save_v1')) localStorage.setItem('ball_forge_save_v1', JSON.stringify(s)); }, strong);
     const page = await context.newPage();
@@ -74,7 +75,7 @@ for (const [w, h] of [[1280, 720], [390, 844]].filter(([a, b]) => !only || only 
     await context.close();
   }
   for (const [name, list] of Object.entries(runs)) {
-    const median = list.map((r) => r.p95).sort((a, b) => a - b)[1];
+    const median = list.map((r) => r.p95).sort((a, b) => a - b)[Math.floor(list.length / 2)];
     console.log(`${w}x${h} ${name}: p95 ${median.toFixed(2)} ms (runs ${list.map((r) => r.p95.toFixed(2)).join(', ')}), long tasks ${list.reduce((a, r) => a + r.long, 0)}`);
   }
   console.log(`${w}x${h} sim ticks on the bracket: ${ticked}`);
