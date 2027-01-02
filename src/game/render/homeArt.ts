@@ -56,7 +56,7 @@ export function modeSlots(app: App, t: number): ModeSlot[] {
   return [
     {
       id: 'mode-daily',
-      icon: (c, x, y) => (done ? checkMark(c, x, y) : drawMiniBall(c, ghost.build, x, y, 9, t)),
+      icon: (c, x, y) => (done ? checkMark(c, x, y) : drawMiniBall(c, ghost.build, x, y, 8, t)),
       label: TEXT.chipGhost,
       value: done ? TEXT.chipDone : TEXT.dailyShort,
       fill: done ? '#3a6a66' : '#8d3760',
@@ -99,9 +99,10 @@ function drawModeSlots(c: C, ui: Ui, area: Rect, slots: ModeSlot[]): void {
       }
     }
     const x = r.x + r.w / 2, w = r.w - 6;
-    s.icon(c, x, r.y + 16);
-    outlined(c, s.label, x, r.y + 33, FONT.label, '#fff', w);
-    outlined(c, s.value, x, r.y + 46, FONT.label, '#ffd23f', w);
+    // the icon keeps its footprint above the label (no glyph touches the art)
+    s.icon(c, x, r.y + 14);
+    outlined(c, s.label, x, r.y + 36, FONT.label, '#fff', w);
+    outlined(c, s.value, x, r.y + 48, FONT.label, '#ffd23f', w);
   });
 }
 
