@@ -309,6 +309,7 @@ export const TEXT = {
   hordeCoins: 'RUN COINS',
   hordeBoss: 'MINI-BOSS!',
   hordeClear: '1,000 CLEAR!',
+  hordeReached: (n: string): string => `${n} DOWN!`,
   hordeCarryOn: 'ENDLESS · 10,000',
   hordeStat: (wave: number, time: string): string => `WAVE ${wave} · ${time}`,
   hordeRam: 'Ram',

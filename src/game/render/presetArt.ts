@@ -37,13 +37,21 @@ function pencil(c: C, x: number, y: number): void {
 }
 
 /** in send order; a tap edits that preset, a second tap (or the pencil) opens its dialog */
+/** the horde record under a preset name: with the word, the bare number, or nothing where neither fits unsqueezed */
+function chipBest(c: C, foes: number | undefined, width: number): string | undefined {
+  if (!foes) return undefined;
+  const n = foes.toLocaleString('en-US');
+  c.font = `bold ${FONT.label}px Arial, system-ui, sans-serif`;
+  return [TEXT.hordeBest(n), n].find((text) => c.measureText(text).width <= width);
+}
+
 export function drawPresetChips(c: C, ui: Ui, bar: Rect, app: App): void {
   const s = app.save;
   const L = presetChips(bar, s.presets.length);
   s.lineup.forEach((p, at) => {
     const r = L.chips[at];
     const active = p === s.activePreset;
-    ui.button(c, `preset-${p}`, r, chipText(c, p, s.presets[p].name, r.w - 14, 13), () => app.tapPreset(p), { size: 13, sub: s.horde.best[s.presets[p].id] ? TEXT.hordeBest(s.horde.best[s.presets[p].id].foes.toLocaleString('en-US')) : undefined, selected: active, fill: active ? '#d0662c' : '#463a6c' });
+    ui.button(c, `preset-${p}`, r, chipText(c, p, s.presets[p].name, r.w - 14, 13), () => app.tapPreset(p), { size: 13, sub: chipBest(c, s.horde.best[s.presets[p].id]?.foes, r.w - 14), selected: active, fill: active ? '#d0662c' : '#463a6c' });
   });
   if (L.add) ui.button(c, 'preset-add', L.add, '+', () => app.openPresetNew(), { size: 20, fill: '#2f8a6a' });
   ui.button(c, 'preset-edit', L.edit, '', () => app.openPreset(), { fill: '#3f6a9a' });

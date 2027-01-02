@@ -32,6 +32,8 @@ export class HordeFx {
   /** the line over the arena: wave milestone, boss, tech */
   banner: 'wave' | 'boss' | 'tech' | 'clear' = 'wave';
   bannerT = 0;
+  /** the kill count of the clear banner */
+  reached = 0;
   hurt = 0;
 
   reset(): void {
@@ -79,7 +81,7 @@ export class HordeFx {
         case 'wall': this.spray(e.x, e.y, 3, 200, '#ffd27a', 5); break;
         case 'milestone': this.warn = 1.2; this.banner = 'wave'; this.bannerT = 1.4; break;
         case 'boss': this.warn = 1.6; this.banner = 'boss'; this.bannerT = 1.6; break;
-        case 'clear': this.banner = 'clear'; this.bannerT = 2; this.spray(h.x, h.y, 40, 620, '#ffd23f', 11); break;
+        case 'clear': this.banner = 'clear'; this.bannerT = 2; this.reached = e.val; this.spray(h.x, h.y, 40, 620, '#ffd23f', 11); break;
         case 'tier':
           this.tier = e.val; this.tierSlot = e.x2; this.tierT = 1.3;
           this.ring(e.x, e.y, 210, e.val >= 2 ? '#c47bff' : '#4dff88', false, 0.5);

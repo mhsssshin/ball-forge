@@ -20,6 +20,7 @@
   #share textarea { height: 68px; resize: none; padding: 6px 8px; border: 3px solid #000; border-radius: 9px; font: 400 12px/1.35 monospace; word-break: break-all; }
   #share .panel > button { flex: 1 1 40%; padding: 8px; border: 3px solid #000; border-radius: 9px; background: #d0662c; color: #fff; font: inherit; }
   #share .panel > button + button { background: #6a58a0; }
+  @media (max-height: 300px) { #share .panel { gap: 4px; padding: 6px; font-size: 12px; } #share textarea { height: 40px; } #share .panel > button { padding: 4px; } }
   #nick form, #preset form { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; width: min(300px, 92vw); padding: 12px; border: 3px solid #000; border-radius: 14px; background: #3a2c58; font: 700 16px system-ui, sans-serif; }
   #nick input, #preset input { flex: 1 1 100%; min-width: 0; padding: 8px 10px; border: 3px solid #000; border-radius: 9px; font: inherit; }
   #nick p, #preset p { flex: 1 1 100%; margin: 0; font: 400 12px/1.3 system-ui, sans-serif; color: #d9cff2; text-align: center; }

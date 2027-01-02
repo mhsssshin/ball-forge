@@ -11,13 +11,13 @@ import { preview } from 'vite';
 
 const sizes = [[390, 844, true], [844, 390, true], [907, 510, false], [1280, 720, false], [370, 208, false]];
 // `node e2e/smoke.mjs 390x844` checks one size, on a port of its own so that sizes can run side by side
-// a second argument, `main` or `daily`, runs only that pass
-const only = process.argv[2];
+// a second argument, `main`, `daily`, `cup` or `horde`, runs only that pass (`all` as the size keeps every size)
+const only = process.argv[2] === 'all' ? undefined : process.argv[2];
 const pass = process.argv[3];
-if (pass && pass !== 'main' && pass !== 'daily' && pass !== 'cup') throw new Error(`unknown pass ${pass}`);
+if (pass && !['main', 'daily', 'cup', 'horde'].includes(pass)) throw new Error(`unknown pass ${pass}`);
 const picked = sizes.filter(([w, h]) => !only || only === `${w}x${h}`);
 if (!picked.length) throw new Error(`unknown size ${only}`);
-const PORT = only ? 4330 + sizes.indexOf(picked[0]) + (pass === 'daily' ? 10 : pass === 'cup' ? 20 : 0) : 4317;
+const PORT = only ? 4330 + sizes.indexOf(picked[0]) + (pass === 'daily' ? 10 : pass === 'cup' ? 20 : pass === 'horde' ? 50 : 0) : 4317;
 const server = await preview({ preview: { port: PORT, strictPort: true }, logLevel: 'error' });
 const browser = await chromium.launch();
 mkdirSync('e2e/out', { recursive: true });
@@ -662,6 +662,128 @@ for (const [w, h, touch] of pass && pass !== 'cup' ? [] : picked) {
   if (squeezed.length) failures.push(`${tag} ko squeezed: ${squeezed.join(', ')}`);
   await k.context.close();
   summary.push(`${tag}: bracket, minimap, round, final, ceremony, knockout, retry, lab OK-checked`);
+}
+
+// the horde: home chip, preset sheet, HUD and buttons, the stamp card, the clear at 1,000 and the share panel.
+// The game stands still between steps (manual mode), so the whole 1,000 takes seconds.
+const five = ['iron', 'vamp', 'speed', 'glass', 'heavy'].map((base, i) => ({ id: `p${i + 1}`, name: `SET ${i + 1}`, base, weapon1: 'scythe', weapon2: 'bomb', aura: 'flamecloak', wall: 'shockwave' }));
+const hordeSave = { v: 2, presets: five, activePreset: 1, lineup: [0, 1, 2, 3, 4], base: 'vamp', weapon1: 'scythe', weapon2: 'bomb', aura: 'flamecloak', wall: 'shockwave', owned: ['scythe', 'bomb', 'flamecloak', 'shockwave'], levels: { iron: 5, vamp: 5, speed: 5, glass: 5, heavy: 5, scythe: 5, bomb: 5, flamecloak: 5, shockwave: 5 }, onboarded: true, firstBox: true, wins: 5, seed: 7 };
+for (const [w, h, touch] of pass && pass !== 'horde' ? [] : picked) {
+  const tag = `horde ${w}x${h}`;
+  const open = async (save, lang) => {
+    const context = await browser.newContext({ viewport: { width: w, height: h }, hasTouch: touch, locale: 'en-US' });
+    context.on('request', (r) => { if (/^https?:/.test(r.url()) && new URL(r.url()).hostname !== 'localhost') failures.push(`${tag}: request to ${r.url()}`); });
+    await context.addInitScript((s) => { if (!localStorage.getItem('ball_forge_save_v1')) localStorage.setItem('ball_forge_save_v1', JSON.stringify({ ...s, lastSeen: Date.now() })); }, save);
+    await context.addInitScript(watchCanvas);
+    const page = await context.newPage();
+    page.on('pageerror', (e) => failures.push(`${tag} pageerror ${e.message}`));
+    page.on('console', (m) => { if (m.type() === 'error') failures.push(`${tag} console ${m.text()}`); });
+    await page.goto(`http://localhost:${PORT}/?test=1&manual=1&lang=${lang}`);
+    await page.waitForFunction(() => window.__bf && window.__bf.widgets.length > 0);
+    const step = (n = 1) => page.evaluate((n) => window.__bf.stepExact(n), n);
+    const tap = async (id) => {
+      await step();
+      const at = await page.evaluate((i) => { const v = window.__bf.view, r = window.__bf.widgets.find((x) => x.id === i && x.enabled); return r && [v.ox + (r.x + r.w / 2) * v.scale, v.oy + (r.y + r.h / 2) * v.scale]; }, id);
+      if (!at) return failures.push(`${tag}: ${id} cannot be tapped`);
+      if (touch) await page.touchscreen.tap(...at); else await page.mouse.click(...at);
+      await step();
+    };
+    const shot = async (name, ids = []) => {
+      await step();
+      await checkLayout(page, `${tag} ${name}`);
+      const have = await page.evaluate(() => window.__bf.widgets.map((x) => x.id));
+      for (const id of ids) if (!have.includes(id)) failures.push(`${tag} ${name}: ${id} not registered`);
+      await page.screenshot({ path: `e2e/out/${w}x${h}-horde-${name}.png` });
+    };
+    const state = () => page.evaluate(() => window.__bf.horde);
+    /** to the end of the run, a second of game time at a time */
+    const finish = async () => {
+      for (let i = 0; i < 900 && (await state()).phase === 'run'; i++) await step(60);
+      await step(60);
+    };
+    return { context, page, step, tap, shot, state, finish };
+  };
+  const hud = ['horde-count', 'horde-hp', 'horde-coins', 'horde-upgrade', 'horde-tech', 'horde-exit', 'horde-gear', 'horde-gate-0', 'horde-gate-1', 'horde-gate-2', 'horde-gate-3'];
+  const card = ['card-stamp', 'card-count', 'horde-retry', 'horde-edit', 'horde-share', 'horde-card-close'];
+
+  const a = await open(hordeSave, 'en');
+  await a.shot('1-home', ['fight', 'rank-badge', 'mode-daily', 'mode-checkin', 'mode-milestone', 'mode-cup', 'mode-horde']);
+  await a.tap('mode-horde');
+  await a.shot('2-sheet', ['horde-title', 'horde-preset-0', 'horde-preset-4', 'horde-start', 'horde-back']);
+  if ((await a.state()).pick !== 1) failures.push(`${tag}: the active preset is not the default`);
+  // two taps from home: the chip, then START
+  await a.tap('horde-start');
+  if ((await a.state()).phase !== 'run') failures.push(`${tag}: the run did not start`);
+  await a.step(600);
+  await a.shot('3-fight', hud);
+  const poor = await a.page.evaluate(() => window.__bf.widgets.find((x) => x.id === 'horde-upgrade').enabled);
+  const early = await a.state();
+  if (poor !== early.purse >= early.upgradeCost) failures.push(`${tag}: UPGRADE enabled does not follow the coins`);
+  await a.page.evaluate(() => window.__bf.hordeGrant(2000));
+  await a.tap('horde-upgrade');
+  await a.shot('4-rare');
+  await a.tap('horde-upgrade');
+  await a.tap('horde-upgrade');
+  await a.tap('horde-tech');
+  await a.shot('5-epic', hud);
+  const bought = await a.state();
+  if (bought.tiers.join() !== '2,1' || bought.techs !== 1 || bought.upgradeCost !== 440) failures.push(`${tag}: purchases wrong ${JSON.stringify(bought)}`);
+  const sounds = await a.page.evaluate(() => window.__bf.sounds);
+  for (const cue of ['rare', 'epic', 'gate', 'wave', 'coin']) if (!sounds[cue]) failures.push(`${tag}: no ${cue} cue ${JSON.stringify(sounds)}`);
+  await a.finish();
+  const done = await a.state();
+  if (done.phase !== 'clear' || done.kills !== 1000 || done.spawned !== 1000) failures.push(`${tag}: no clear at 1,000 ${JSON.stringify(done)}`);
+  await a.shot('6-clear', [...card, 'horde-endless-go']);
+  const saved = await a.page.evaluate(() => window.__bf.save);
+  // the run lasts long enough for the 2 minute play reward (40), which is paid beside the run's own 100
+  const milestone = saved.session.claimed.includes(2) ? 40 : 0;
+  if (saved.horde.best.p2?.foes !== 1000 || saved.horde.cleared !== 1 || saved.coins - milestone !== 100) failures.push(`${tag}: record or reward wrong ${JSON.stringify([saved.horde, saved.coins])}`);
+  await a.tap('horde-share');
+  await a.page.screenshot({ path: `e2e/out/${w}x${h}-horde-7-share.png` });
+  const share = await a.page.evaluate(() => {
+    const r = document.querySelector('#share .panel').getBoundingClientRect();
+    return { text: document.getElementById('share-text').value, top: r.top, left: r.left, right: innerWidth - r.right, bottom: innerHeight - r.bottom };
+  });
+  if (!/FOES DOWN 1,000[^\n]*\nBF1\.[A-Za-z0-9_-]+$/.test(share.text)) failures.push(`${tag}: share text wrong ${share.text}`);
+  if (share.top < 0 || share.left < 0 || share.right < 0 || share.bottom < 0) failures.push(`${tag}: share panel clipped ${JSON.stringify(share)}`);
+  await a.page.click('#share-close');
+  await a.tap('horde-endless-go');
+  await a.step(60);
+  const endless = await a.state();
+  if (endless.phase !== 'run' || !endless.endless) failures.push(`${tag}: endless did not carry on ${JSON.stringify(endless)}`);
+  await a.tap('horde-exit');
+  await a.step(60);
+  const t0 = Date.now();
+  await a.tap('horde-retry');
+  const retry = (Date.now() - t0) / 1000;
+  const again = await a.state();
+  if (again.phase !== 'run' || again.kills > 5 || again.tiers.join() !== '0,0' || retry > 1) failures.push(`${tag}: retry wrong ${retry}s ${JSON.stringify(again)}`);
+  await a.tap('horde-exit');
+  await a.step(60);
+  await a.tap('horde-edit');
+  await a.shot('8-forge', ['preset-1', 'back']);
+  if ((await a.page.evaluate(() => [window.__bf.screen, window.__bf.save.activePreset].join())) !== 'forge,1') failures.push(`${tag}: EDIT PRESET did not open the forge`);
+  await checkText(a.page, tag);
+  await a.context.close();
+
+  // Korean: nothing squeezed or too small (Korean is the point here)
+  const k = await open({ ...hordeSave, horde: { best: { p2: { foes: 10000, wave: 401, sec: 3599, at: 1 } }, runs: 9, cleared: 2 } }, 'ko');
+  await k.shot('9-home-ko', ['mode-horde']);
+  await k.tap('mode-horde');
+  await k.shot('9b-sheet-ko', ['horde-endless', 'horde-start']);
+  await k.tap('horde-start');
+  await k.step(600);
+  await k.shot('9c-fight-ko', hud);
+  await k.tap('horde-exit');
+  await k.step(60);
+  await k.shot('9d-card-ko', card);
+  const bad = await k.page.evaluate(() => {
+    const scale = window.__bf.view.scale;
+    return Object.entries(window.__texts).filter(([t, s]) => t.length > 1 && (s.fit < 0.85 || s.css / scale < 11.95)).map(([t, s]) => `${t} ${Math.round(s.fit * 100)}% ${(s.css / scale).toFixed(1)}px`);
+  });
+  if (bad.length) failures.push(`${tag} ko lettering: ${bad.join(', ')}`);
+  await k.context.close();
+  summary.push(`${tag}: chip, sheet, HUD, upgrades, clear at 1,000, share, endless, retry ${retry.toFixed(2)}s, edit, KO OK-checked`);
 }
 
 await browser.close();

@@ -283,6 +283,8 @@ function kill(h: HordeRun, f: HordeFoe, by: KillSource): void {
   emit(h, 'kill', f.x, f.y, f.r);
   dropCoins(h, f.x, f.y);
   if (h.tech.leech) heal(h, f.maxHp * 0.02 * h.tech.leech);
+  // the stretch milestones; the 1,000 one is the clear itself
+  if (h.endless && h.kills > CLEAR_GOAL && (MILESTONES as readonly number[]).includes(h.kills)) emit(h, 'clear', h.x, h.y, h.kills);
   const wave = 1 + Math.floor(h.kills / WAVE_SIZE);
   if (wave !== h.wave) {
     h.wave = wave;

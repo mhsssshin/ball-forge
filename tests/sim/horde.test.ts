@@ -50,6 +50,15 @@ describe('horde spawn queue, cap and waves', () => {
     expect(h.kills).toBeGreaterThan(CLEAR_GOAL);
   });
 
+  it('announces the 2,500 milestone of an endless run once', () => {
+    const h = createHorde(strong(), { invincible: true, endless: true });
+    h.kills = h.spawned = 2499;
+    const f = dummy(h, 120, 1);
+    h.eventCount = 0;
+    hurtFoe(h, f, 99, 'weapon1', true);
+    expect(h.events.slice(0, h.eventCount).filter((e) => e.type === 'clear').map((e) => e.val)).toEqual([2500]);
+  });
+
   it('raises the wave every 25 kills and caps foe hp growth', () => {
     const h = createHorde(strong(), { invincible: true });
     while (h.kills < 80 && h.phase === 'run') { stepHorde(h); expect(h.wave).toBe(1 + Math.floor(h.kills / 25)); }

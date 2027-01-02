@@ -365,7 +365,7 @@ function drawHud(c: C, v: View, ui: Ui, mode: HordeMode, h: HordeRun, save: Save
   const ax = a.x + a.w / 2;
   if (mode.fx.bannerT > 0 && live) {
     const b = mode.fx.banner;
-    const text = b === 'wave' ? TEXT.hordeMilestone(num(Math.floor(h.kills / 25) * 25), h.wave) : b === 'boss' ? TEXT.hordeBoss : b === 'clear' ? TEXT.hordeClear : TEXT[TECH_TEXT[TECHS[(h.seed + h.techs - 1) % TECHS.length]]];
+    const text = b === 'wave' ? TEXT.hordeMilestone(num(Math.floor(h.kills / 25) * 25), h.wave) : b === 'boss' ? TEXT.hordeBoss : b === 'clear' ? (mode.fx.reached > 1000 ? TEXT.hordeReached(num(mode.fx.reached)) : TEXT.hordeClear) :TEXT[TECH_TEXT[TECHS[(h.seed + h.techs - 1) % TECHS.length]]];
     outlined(c, text, ax, a.y + a.h * 0.16, b === 'wave' ? 20 : 28, b === 'boss' ? '#ff4fa3' : b === 'tech' ? '#5ad1ff' : '#ffd23f', a.w - 24);
   }
   // the upgrade pop is the biggest thing on the screen

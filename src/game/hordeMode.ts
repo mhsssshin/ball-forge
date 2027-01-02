@@ -35,6 +35,8 @@ export class HordeMode {
   readonly fx = new HordeFx();
   /** load test: the ball cannot be hurt */
   invincible = false;
+  /** load test: milliseconds of each sim tick; null outside a test */
+  timings: number[] | null = null;
 
   constructor(private host: HordeHost) {}
 
@@ -79,8 +81,10 @@ export class HordeMode {
   step(): void {
     const h = this.run;
     if (!h || h.phase !== 'run') return;
+    const from = this.timings ? performance.now() : 0;
     stepHorde(h);
     this.consume(h);
+    this.timings?.push(performance.now() - from);
     if ((h.phase as string) !== 'run') this.finish();
   }
 
@@ -171,6 +175,11 @@ export class HordeMode {
     const h = this.run!;
     const p = this.host.save.presets[this.presetIndex()] ?? this.host.save.presets[this.host.save.activePreset];
     return { code: exportCode([p]), record: TEXT.shareRecord(h.kills.toLocaleString('en-US'), h.wave, p.name) };
+  }
+
+  /** the page is going away: a running fight still leaves its record (settling again later pays only what is new) */
+  leavePage(): void {
+    if (this.run?.phase === 'run') settleRun(this.host.save, this.run, this.host.now());
   }
 
   close(): void {

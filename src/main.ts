@@ -44,8 +44,24 @@ const ctx = canvas.getContext('2d')!;
 let view: View = computeView(innerWidth, innerHeight);
 let dpr = 1;
 
+/**
+ * Device pixels per CSS pixel, at most. The running horde redraws a crowd every frame: where that is too slow
+ * it gives up sharpness in steps (2, 1.5, 1) until the frames are on time again; everywhere else it stays 2.
+ */
+let dprCap = 2;
+let hordeCapDpr = 2;
+let frames = 0;
+let lateFrames = 0;
+/** looks at the fight in windows of 45 frames; a quarter of them late takes one step down */
+function pace(ms: number): void {
+  if (screen !== 'horde' || !horde.fighting || app.modal) { frames = lateFrames = 0; return; }
+  if (ms > 22) lateFrames++;
+  if (++frames < 45) return;
+  if (lateFrames > 11 && hordeCapDpr > 1) hordeCapDpr = Math.max(1, Math.min(hordeCapDpr, window.devicePixelRatio || 1) - 0.5);
+  frames = lateFrames = 0;
+}
 function resize(): void {
-  dpr = Math.min(2, window.devicePixelRatio || 1);
+  dpr = Math.min(dprCap, window.devicePixelRatio || 1);
   const w = canvas.clientWidth || innerWidth, h = canvas.clientHeight || innerHeight;
   canvas.width = Math.round(w * dpr);
   canvas.height = Math.round(h * dpr);
@@ -819,6 +835,8 @@ function drawAim(c: CanvasRenderingContext2D): void {
 }
 
 function render(): void {
+  const cap = screen === 'horde' && horde.run ? hordeCapDpr : 2;
+  if (cap !== dprCap) { dprCap = cap; resize(); }
   const c = ctx;
   c.setTransform(1, 0, 0, 1, 0, 0);
   c.fillStyle = '#110c1c';
@@ -918,6 +936,7 @@ function advance(dt: number): void {
 
 function frame(now: number): void {
   const dt = Math.min(0.1, lastTime ? (now - lastTime) / 1000 : DT);
+  if (lastTime) pace(now - lastTime);
   lastTime = now;
   advance(dt);
   render();
@@ -1044,7 +1063,7 @@ document.addEventListener('visibilitychange', () => {
   homeOnNewDay();
   if (!app.modal) void offlineCheck();
 });
-window.addEventListener('pagehide', persist);
+window.addEventListener('pagehide', () => { horde.leavePage(); persist(); });
 
 /** continuous bar: eases toward the real progress and never jumps */
 function loadingBar(): { set(v: number): void; done: Promise<void> } {
@@ -1110,8 +1129,9 @@ async function boot(): Promise<void> {
     },
     // load test, only with ?test=1: an unhurtable ball and the arena filled to its cap
     ...(/[?&]test=1(&|$)/.test(location.search) ? {
-      hordeLoad: () => { horde.invincible = true; if (horde.run) { horde.run.invincible = true; while (spawnFoe(horde.run)) { /* to the cap */ } } },
+      hordeLoad: () => { horde.invincible = true; if (horde.run) { horde.run.invincible = horde.run.endless = true; while (spawnFoe(horde.run)) { /* to the cap */ } } },
       hordeGrant: (coins: number) => { if (horde.run) horde.run.purse += coins; },
+      hordeTimings: () => { const t = horde.timings; horde.timings = []; return t ?? []; },
     } : {}),
     get cup() { return { ...app.cupView, round: app.cupRound }; },
     get modal() { return app.modal?.kind ?? null; },

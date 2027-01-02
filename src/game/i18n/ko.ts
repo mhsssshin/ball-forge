@@ -296,6 +296,7 @@ export const TEXT: typeof en.TEXT = {
   hordeCoins: '판 코인',
   hordeBoss: '중간 보스!',
   hordeClear: '1,000 돌파!',
+  hordeReached: (n) => `${n} 처치 돌파!`,
   hordeCarryOn: '무한 · 10,000',
   hordeStat: (wave, time) => `웨이브 ${wave} · ${time}`,
   hordeRam: '돌진',
