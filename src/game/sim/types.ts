@@ -1,3 +1,4 @@
+import type { CupState } from './cup';
 import type { RankState, TierId } from './rank';
 import type { Rng } from './rng';
 
@@ -224,6 +225,8 @@ export interface SaveData {
   session: { date: string; playSec: number; claimed: number[] };
   /** the day the last second chance was used (the once-per-session limit itself lives in memory) */
   rescue: { date: string };
+  /** the weekly cup, null until it is first opened */
+  cup: CupState | null;
 }
 
 export interface OfflineReport {

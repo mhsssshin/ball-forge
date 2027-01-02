@@ -1,4 +1,5 @@
 /** coins, part boxes, scrap upgrades, stage unlocks, ghost PvP rewards and the offline defence. Time is always passed in. */
+import { sanitizeCup } from './cup';
 import { ALL_IDS, AURA_IDS, BASE_IDS, CHAMPIONS, MAX_LEVEL, WALL_IDS, WEAPON_IDS, categoryOf, champion } from './data';
 import { SEED_GHOSTS, cleanNickname, ghostLineup, ghostLoadout, pickGhost, type Ghost } from './ghost';
 import { createMatch, runMatch, setRoundLineup } from './match';
@@ -32,7 +33,7 @@ export function defaultSave(now = 0): SaveData {
     muted: false, lang: null, sfxVol: 60, quick: false, lastSeen: now, pvp: defaultRank(), pending: null,
     season: { id: '', peakRating: START_RATING, peakTier: 'bronze', last: null }, daily: { date: '', cleared: false },
     checkin: { date: '', streak: 0 }, winStreak: 0,
-    session: { date: '', playSec: 0, claimed: [] }, rescue: { date: '' },
+    session: { date: '', playSec: 0, claimed: [] }, rescue: { date: '' }, cup: null,
   };
 }
 
@@ -86,6 +87,7 @@ export function sanitizeSave(raw: unknown, now = 0): SaveData {
     winStreak: count(r.winStreak),
     session: sanitizeSession(r.session),
     rescue: { date: isDate(asObject(r.rescue).date) ? (asObject(r.rescue).date as string) : '' },
+    cup: sanitizeCup(r.cup),
   };
   sanitizePresets(save, r, owned);
   return save;
