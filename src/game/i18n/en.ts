@@ -137,6 +137,7 @@ export const TEXT = {
 
   // weekly cup
   cupChip: 'WEEKLY CUP',
+  cupHud: 'CUP',
   cupThemes: {
     lightweight: ['LIGHTWEIGHT CUP', 'LIGHT', 'Heavy balls fight as Speed, Iron as Glass'],
     heavy: ['HEAVY CRUSH CUP', 'HEAVY', 'Only Heavy and Iron balls fight'],

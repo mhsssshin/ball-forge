@@ -14,10 +14,10 @@ const sizes = [[390, 844, true], [844, 390, true], [907, 510, false], [1280, 720
 // a second argument, `main` or `daily`, runs only that pass
 const only = process.argv[2];
 const pass = process.argv[3];
-if (pass && pass !== 'main' && pass !== 'daily') throw new Error(`unknown pass ${pass}`);
+if (pass && pass !== 'main' && pass !== 'daily' && pass !== 'cup') throw new Error(`unknown pass ${pass}`);
 const picked = sizes.filter(([w, h]) => !only || only === `${w}x${h}`);
 if (!picked.length) throw new Error(`unknown size ${only}`);
-const PORT = only ? 4330 + sizes.indexOf(picked[0]) + (pass === 'daily' ? 10 : 0) : 4317;
+const PORT = only ? 4330 + sizes.indexOf(picked[0]) + (pass === 'daily' ? 10 : pass === 'cup' ? 20 : 0) : 4317;
 const server = await preview({ preview: { port: PORT, strictPort: true }, logLevel: 'error' });
 const browser = await chromium.launch();
 mkdirSync('e2e/out', { recursive: true });
@@ -88,7 +88,7 @@ async function checkLayout(page, tag) {
   for (const b of live.filter((x) => x.enabled && x.y > chip.y)) if (b.y - (chip.y + chip.h) < 4) failures.push(`${tag}: chip is ${(b.y - chip.y - chip.h).toFixed(1)}px from ${b.id}`);
 }
 
-for (const [w, h, touch] of pass === 'daily' ? [] : picked) {
+for (const [w, h, touch] of pass && pass !== 'main' ? [] : picked) {
   const tag = `${w}x${h}`;
   // the language follows the browser: this pass expects the English screens
   const context = await browser.newContext({ viewport: { width: w, height: h }, hasTouch: touch, locale: 'en-US' });
@@ -164,7 +164,7 @@ for (const [w, h, touch] of pass === 'daily' ? [] : picked) {
   };
 
   await check('1-intro');
-  await expectWidgets('1-intro', ['rank-badge', 'fight', 'mode-daily', 'mode-checkin', 'mode-milestone', 'gear']);
+  await expectWidgets('1-intro', ['rank-badge', 'fight', 'mode-daily', 'mode-checkin', 'mode-milestone', 'mode-cup', 'gear']);
   const extra = await page.evaluate(() => window.__bf.widgets.filter((x) => ['tier', 'daily', 'daily-card', 'gear-home', 'notice', 'milestone'].includes(x.id)).map((x) => x.id));
   if (extra.length) failures.push(`${tag} the intro still shows ${extra}`);
   // the season dialog of the rank line, and the upload notice inside the settings
@@ -456,7 +456,7 @@ for (const [w, h, touch] of pass === 'daily' ? [] : picked) {
 // the daily challenge over two days on a fixed clock, with a build strong enough to win it
 const day1 = Date.parse('2026-12-31T12:00:00+09:00');
 const strong = { v: 2, base: 'iron', weapon1: 'scythe', weapon2: 'plasma', aura: 'resonance', wall: 'shards', owned: ['scythe', 'plasma', 'resonance', 'shards'], levels: { iron: 5, scythe: 5, plasma: 5, resonance: 5, shards: 5 }, onboarded: true, firstBox: true, wins: 5, unlocked: 5, stage: 5, seed: 7, quick: true, checkin: { date: '2026-12-30', streak: 2 }, winStreak: 2 };
-for (const [w, h, touch] of pass === 'main' ? [] : picked) {
+for (const [w, h, touch] of pass && pass !== 'daily' ? [] : picked) {
   const tag = `daily ${w}x${h}`;
   const context = await browser.newContext({ viewport: { width: w, height: h }, hasTouch: touch, locale: 'en-US' });
   await context.route('https://*.supabase.co/**', (route) => route.fulfill({ status: 200, headers: { 'access-control-allow-origin': '*', 'access-control-allow-headers': '*' }, contentType: 'application/json', body: route.request().method() === 'GET' ? '[]' : '' }));
@@ -558,6 +558,110 @@ for (const [w, h, touch] of pass === 'main' ? [] : picked) {
   await lost.screenshot({ path: `e2e/out/${w}x${h}-15-loss.png` });
   await checkText(lost, `${tag} loss`);
   await loser.close();
+}
+
+// the weekly cup: bracket, minimap, a round won, the final, the ceremony and a knockout, with no request outside
+for (const [w, h, touch] of pass && pass !== 'cup' ? [] : picked) {
+  const tag = `cup ${w}x${h}`;
+  const open = async (save, lang = 'en') => {
+    const context = await browser.newContext({ viewport: { width: w, height: h }, hasTouch: touch, locale: 'en-US' });
+    context.on('request', (r) => { if (/^https?:/.test(r.url()) && new URL(r.url()).hostname !== 'localhost') failures.push(`${tag}: request to ${r.url()}`); });
+    await context.addInitScript(([s, now]) => { if (!localStorage.getItem('ball_forge_save_v1')) localStorage.setItem('ball_forge_save_v1', JSON.stringify({ ...s, lastSeen: now })); }, [save, day1]);
+    await context.addInitScript(watchCanvas);
+    const page = await context.newPage();
+    page.on('pageerror', (e) => failures.push(`${tag} pageerror ${e.message}`));
+    page.on('console', (m) => { if (m.type() === 'error') failures.push(`${tag} console ${m.text()}`); });
+    await page.clock.setFixedTime(day1);
+    await page.goto(`http://localhost:${PORT}/?lang=${lang}`);
+    await page.waitForFunction(() => window.__bf && window.__bf.widgets.length > 0);
+    const tap = async (id) => {
+      // widgets are those of the last drawn frame: a tap that moved them needs one more frame first
+      await page.waitForTimeout(100);
+      await page.waitForFunction((i) => window.__bf.widgets.some((x) => x.id === i && x.enabled && x.layer === Math.max(...window.__bf.widgets.map((q) => q.layer))), id, { timeout: 8000 });
+      const [x, y] = await page.evaluate((i) => { const v = window.__bf.view, r = window.__bf.widgets.find((x) => x.id === i); return [v.ox + (r.x + r.w / 2) * v.scale, v.oy + (r.y + r.h / 2) * v.scale]; }, id);
+      if (touch) await page.touchscreen.tap(x, y); else await page.mouse.click(x, y);
+    };
+    const shot = async (name, ids = []) => {
+      await page.waitForTimeout(200);
+      await checkLayout(page, `${tag} ${name}`);
+      const have = await page.evaluate(() => window.__bf.widgets.map((x) => x.id));
+      for (const id of ids) if (!have.includes(id)) failures.push(`${tag} ${name}: ${id} not registered`);
+      await page.screenshot({ path: `e2e/out/${w}x${h}-cup-${name}.png` });
+    };
+    const finish = () => page.waitForFunction(() => window.__bf.modal === 'result', null, { timeout: 240000 });
+    return { context, page, tap, shot, finish };
+  };
+  const cupOf = (p) => p.evaluate(() => window.__bf.save.cup);
+  const board = ['cup-stepbar', 'cup-bracket', 'cup-card', 'cup-view', 'cup-challenge', 'cup-home'];
+
+  const a = await open(strong);
+  await a.tap('mode-cup');
+  await a.shot('1-focus', board);
+  await a.tap('cup-view');
+  await a.shot('2-minimap', ['cup-stepbar', 'cup-minimap', 'cup-view']);
+  await a.tap('cup-view');
+  await a.tap('cup-challenge');
+  await a.finish();
+  await a.shot('3-result', ['cup-continue', 'round-strip']);
+  await a.tap('cup-continue');
+  await a.page.waitForTimeout(100);
+  await a.page.screenshot({ path: `e2e/out/${w}x${h}-cup-4-growing.png` });
+  await a.page.waitForFunction(() => window.__bf.cup.grow < 0, null, { timeout: 5000 });
+  await a.shot('5-round16', board);
+  const after = await cupOf(a.page);
+  const rank = await a.page.evaluate(() => ({ p: window.__bf.save.pvp, wins: window.__bf.save.wins }));
+  if (after.wins !== 1 || after.round !== 1 || rank.p.wins + rank.p.losses !== 0 || rank.wins !== strong.wins) failures.push(`${tag}: round not counted ${JSON.stringify([after.wins, after.round, rank])}`);
+  await a.page.reload();
+  await a.page.waitForFunction(() => window.__bf && window.__bf.widgets.length > 0);
+  if ((await cupOf(a.page)).round !== 1) failures.push(`${tag}: progress lost on reload`);
+  await checkText(a.page, `${tag} board`);
+  const saved = await a.page.evaluate(() => window.__bf.save);
+  await a.context.close();
+
+  // the final, and the ceremony
+  const b = await open({ ...saved, cup: { ...saved.cup, wins: 4, paid: 4 } });
+  await b.tap('mode-cup');
+  await b.shot('6-final', board);
+  await b.tap('cup-view');
+  await b.shot('6b-final-minimap', ['cup-minimap']);
+  await b.tap('cup-view');
+  await b.tap('cup-challenge');
+  await b.finish();
+  await b.tap('cup-continue');
+  await b.page.waitForTimeout(1000);
+  await b.shot('7-champion', ['cup-ceremony', 'cup-ok']);
+  await b.tap('cup-ok');
+  await b.shot('8-champion-board', ['cup-stepbar', 'cup-card', 'cup-restart']);
+  const champ = await cupOf(b.page);
+  if (champ.wins !== 5 || champ.badges.length !== 1) failures.push(`${tag}: no champion ${JSON.stringify([champ.wins, champ.badges])}`);
+  await checkText(b.page, `${tag} champion`);
+  await b.context.close();
+
+  // a starter build against the final of the top tier goes out
+  const weak = { v: 2, onboarded: true, firstBox: true, wins: 5, seed: 7 };
+  const c = await open({ ...weak, cup: { ...saved.cup, tier: 'master', wins: 4, paid: 4, bracket: { opponents: [] } } });
+  await c.tap('mode-cup');
+  await c.tap('cup-challenge');
+  await c.finish();
+  await c.tap('cup-continue');
+  await c.shot('9-out', ['cup-stepbar', 'cup-card', 'cup-retry', 'cup-restart', 'cup-home']);
+  if ((await cupOf(c.page)).alive) failures.push(`${tag}: the starter build won the master final`);
+  await c.tap('cup-retry');
+  await c.shot('9b-retried', board);
+  await c.tap('cup-home');
+  await c.shot('9c-home', ['mode-cup', 'fight']);
+  await checkText(c.page, `${tag} knockout`);
+  await c.context.close();
+
+  // lab week in Korean: the rent row, and no lettering squeezed (Korean is the point here)
+  const k = await open({ ...weak, cup: { ...saved.cup, themeId: 'lab', wins: 0, paid: 0, round: 0 } }, 'ko');
+  await k.tap('mode-cup');
+  await k.tap('cup-rent-wall');
+  await k.shot('10-lab-ko', ['cup-stepbar', 'cup-card', 'cup-rent-base', 'cup-rent-wall', 'cup-challenge']);
+  const squeezed = await k.page.evaluate(() => Object.entries(window.__texts).filter(([t, s]) => t.length > 1 && s.fit < 0.85).map(([t, s]) => `${t} ${Math.round(s.fit * 100)}%`));
+  if (squeezed.length) failures.push(`${tag} ko squeezed: ${squeezed.join(', ')}`);
+  await k.context.close();
+  summary.push(`${tag}: bracket, minimap, round, final, ceremony, knockout, retry, lab OK-checked`);
 }
 
 await browser.close();

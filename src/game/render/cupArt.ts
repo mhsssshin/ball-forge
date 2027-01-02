@@ -241,7 +241,8 @@ function treeLive(c: C, area: Rect, cup: CupState, card: number, grow: number, t
   const at = pts[level][mine >> level];
   circle(c, at.x, at.y, 7 + Math.sin(t * 5) * 1.5); c.lineWidth = 2; c.strokeStyle = cup.alive ? '#fff6a8' : '#ff9aa8'; c.stroke();
   const w = 34, left = at.x < area.x + area.w / 2;
-  const q = r(left ? at.x - 6 : at.x - w + 6, at.y - 27, w, 17);
+  // the pin leans toward the middle on the minimap, and away from the centre card on the full bracket
+  const q = r((card ? !left : left) ? at.x - 6 : at.x - w + 6, at.y - 27, w, 17);
   box(c, q, '#e2452f', 6, 2);
   outlined(c, TEXT.youTag, q.x + q.w / 2, q.y + 9, FONT.label, '#fff');
 }

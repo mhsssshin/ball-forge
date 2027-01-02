@@ -133,6 +133,7 @@ export const TEXT: typeof en.TEXT = {
   rewardCrate: '+상자 1개',
 
   cupChip: '주간 컵',
+  cupHud: '컵',
   cupThemes: {
     lightweight: ['경량급 컵', '경량', 'Heavy는 Speed로, Iron은 Glass로 출전'],
     heavy: ['중량 분쇄 컵', '중량', 'Heavy와 Iron 볼만 출전'],

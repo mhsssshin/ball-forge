@@ -233,7 +233,7 @@ export function drawBattleHud(c: C, v: View, ui: Ui, app: App, fx: Fx): void {
   box(c, { x: L.stage.x + 2, y: L.stage.y + 2, w: L.stage.w - 4, h: L.stage.h - 6 }, '#43336b');
   const sx = L.stage.x + L.stage.w / 2, sy = L.stage.y + L.stage.h / 2 - 1;
   const cup = app.cupRound;
-  const title = cup !== null ? TEXT.cupChip : app.dailyDate ? TEXT.dailyTitle : foe ? TEXT.pvp : TEXT.stage;
+  const title = cup !== null ? TEXT.cupHud : app.dailyDate ? TEXT.dailyTitle : foe ? TEXT.pvp : TEXT.stage;
   const value = cup !== null ? TEXT.cupShort[cup] : foe ? `R ${foe.rating}` : `${save.stage}/${CHAMPIONS.length}`;
   if (L.stage.w < 130) { outlined(c, title, sx, sy - 8, FONT.label, '#fff', L.stage.w - 6); outlined(c, value, sx, sy + 9, 17, '#ffd23f', L.stage.w - 6); }
   else outlined(c, `${title} ${value}`, sx, sy, 18, '#ffd23f', L.stage.w - 10);
