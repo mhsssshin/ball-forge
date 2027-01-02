@@ -60,14 +60,35 @@ function hiss(freq: number, dur: number, vol: number, type: BiquadFilterType = '
   s.stop(t + dur);
 }
 
-export type Sound = 'clang' | 'slash' | 'boom' | 'zap' | 'shot' | 'wall' | 'splat' | 'launch' | 'tap' | 'box' | 'win' | 'lose' | 'upgrade' | 'tick' | 'lock' | 'swap' | 'round' | 'roundWin' | 'roundLose' | 'matchWin' | 'matchLose' | 'cupAdvance' | 'trophy' | 'confetti' | 'cupOut';
+export type Sound = 'clang' | 'slash' | 'boom' | 'zap' | 'shot' | 'wall' | 'splat' | 'launch' | 'tap' | 'box' | 'win' | 'lose' | 'upgrade' | 'tick' | 'lock' | 'swap' | 'round' | 'roundWin' | 'roundLose' | 'matchWin' | 'matchLose' | 'cupAdvance' | 'trophy' | 'confetti' | 'cupOut' | 'rare' | 'epic' | 'wave' | 'gate' | 'fanfare' | 'coin';
+
+/** cues asked for while not muted, by name: what the test hook reads */
+export const cued: Partial<Record<Sound, number>> = {};
+/** coins in a row climb in pitch */
+let coinStep = 0;
+let coinAt = 0;
 
 export function play(name: Sound): void {
-  if (!ctx || muted) return;
+  if (muted) return;
+  cued[name] = (cued[name] ?? 0) + 1;
+  if (!ctx) return;
   const now = ctx.currentTime;
-  if (now - (last[name] ?? -1) < (name === 'tick' ? 0.03 : 0.05)) return;
+  // coins arrive in streams: 40 ms apart at least
+  if (now - (last[name] ?? -1) < (name === 'tick' ? 0.03 : name === 'coin' ? 0.04 : 0.05)) return;
   last[name] = now;
   switch (name) {
+    case 'coin': {
+      coinStep = now - coinAt < 0.25 ? Math.min(14, coinStep + 1) : 0;
+      coinAt = now;
+      const f = 880 * Math.pow(1.06, coinStep);
+      tone('square', f, f * 1.5, 0.045, 0.07);
+      break;
+    }
+    case 'rare': [660, 990].forEach((f, i) => tone('square', f, f, 0.16, 0.18, i * 0.11)); break;
+    case 'epic': [523, 659, 784, 1047, 1319].forEach((f, i) => tone('triangle', f, f, 0.22, 0.26, i * 0.08)); hiss(5200, 0.4, 0.14, 'highpass'); break;
+    case 'wave': [392, 587].forEach((f, i) => tone('triangle', f, f, 0.14, 0.2, i * 0.08)); break;
+    case 'gate': tone('sawtooth', 150, 90, 0.3, 0.14); tone('square', 310, 300, 0.12, 0.08, 0.16); break;
+    case 'fanfare': [523, 523, 523, 659, 784, 659, 1047].forEach((f, i) => tone('square', f, f, 0.2, 0.14, i * 0.12)); [523, 659, 784].forEach((f) => tone('triangle', f, f, 0.9, 0.18, 0.86)); break;
     case 'clang': tone('square', 520, 180, 0.16, 0.22); tone('triangle', 1330, 900, 0.22, 0.18); hiss(2500, 0.08, 0.3); break;
     case 'slash': hiss(4200, 0.12, 0.35); tone('sawtooth', 900, 300, 0.09, 0.1); break;
     case 'boom': hiss(420, 0.5, 0.8, 'lowpass'); tone('sine', 150, 35, 0.4, 0.6); break;

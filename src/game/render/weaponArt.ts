@@ -112,7 +112,13 @@ export interface WeaponPose {
   /** 0 or 1; the second slot orbits a little further out */
   slot: number;
   bumps?: number;
+  /** horde upgrade step: 1 RARE (green), 2 EPIC (violet); a glow of that colour and a longer reach */
+  tier?: number;
+  stretch?: number;
 }
+
+/** RARE and EPIC */
+export const TIER_COLORS = ['', '#4dff88', '#c47bff'] as const;
 
 /** weapon around a ball of radius r centred at (x,y), in world units */
 export function drawWeapon(c: C, id: WeaponId, x: number, y: number, radius: number, p: WeaponPose): void {
@@ -121,10 +127,30 @@ export function drawWeapon(c: C, id: WeaponId, x: number, y: number, radius: num
   c.save();
   c.translate(x, y);
   c.rotate(p.angle);
+  const reach = w.reach * (p.stretch ?? 1);
+  if (p.tier) {
+    const col = TIER_COLORS[p.tier];
+    // a soft wake along each arm, or a halo for the weapons that work all around
+    const arms = w.kind === 'orbit' ? w.arms ?? 1 : 1;
+    for (let i = 0; i < arms; i++) {
+      c.save();
+      c.rotate((i * TAU) / arms);
+      if (w.kind === 'orbit' || w.kind === 'swing' || w.kind === 'thrust') {
+        c.beginPath(); c.ellipse(r + reach * 0.6, 0, reach * 0.65 + 10, 16 + p.tier * 7, 0, 0, TAU);
+      } else if (w.kind === 'gun' || w.kind === 'beam') {
+        circle(c, r + 14, 0, 24 + p.tier * 7);
+      } else {
+        circle(c, 0, 0, r + 18 + p.tier * 6);
+      }
+      c.fillStyle = col + (p.tier > 1 ? '66' : '45'); c.fill();
+      c.lineWidth = 2 + p.tier; c.strokeStyle = col; c.stroke();
+      c.restore();
+    }
+  }
   if (w.kind === 'orbit') {
-    for (let i = 0; i < (w.arms ?? 1); i++) { c.save(); c.rotate((i * TAU) / (w.arms ?? 1)); held(c, id, r, w.reach, p.timer); c.restore(); }
+    for (let i = 0; i < (w.arms ?? 1); i++) { c.save(); c.rotate((i * TAU) / (w.arms ?? 1)); held(c, id, r, reach, p.timer); c.restore(); }
   } else if (w.kind === 'swing' || w.kind === 'thrust') {
-    held(c, id, r, w.reach * (w.kind === 'swing' ? 1 : thrustAt(p.timer, w.spin!)), p.timer);
+    held(c, id, r, reach * (w.kind === 'swing' ? 1 : thrustAt(p.timer, w.spin!)), p.timer);
   } else if (w.kind === 'gun' || w.kind === 'beam') {
     mount(c, id, r, p.timer);
   } else if (id === 'spike') {

@@ -42,12 +42,12 @@ export const MAX_ZONES = 32;
 export const MAX_EVENTS = 96;
 const ZONES_PER_KIND = 4;
 /** seconds the ball cannot be hit again after a contact hit */
-export const HURT_GRACE = 0.4;
+export const HURT_GRACE = 0.6;
 
 export type FoeKind = 'grunt' | 'runner' | 'brute' | 'mini-boss';
 export const FOE_KINDS: readonly FoeKind[] = ['grunt', 'runner', 'brute', 'mini-boss'];
 export const FOE_STATS: Record<FoeKind, { r: number; hp: number; speed: number; dmg: number }> = {
-  grunt: { r: 17, hp: 8, speed: 74, dmg: 3 },
+  grunt: { r: 17, hp: 8, speed: 80, dmg: 2.5 },
   runner: { r: 13, hp: 5, speed: 138, dmg: 2 },
   brute: { r: 27, hp: 38, speed: 48, dmg: 7 },
   'mini-boss': { r: 42, hp: 240, speed: 56, dmg: 12 },
@@ -166,9 +166,9 @@ export function createHorde(loadout: Loadout, o: HordeOptions = {}): HordeRun {
     rng, seed, loadout, presetId: o.presetId ?? 'p1', cap, endless: !!o.endless, phase: 'run', invincible: !!o.invincible, tick: 0,
     x: WORLD / 2, y: WORLD / 2, vx: Math.cos(a) * v, vy: Math.sin(a) * v, r: BALL_R, hp, maxHp: hp,
     shield: loadout.aura === 'shield' ? 16 * partMul(loadout.levels.aura) : 0,
-    boostT: 0, charge: 0, calm: 0, wallCd: 0, auraT: 0, auraCd: 0, hurtT: 1,
+    boostT: 0, charge: 0, calm: 0, wallCd: 0, auraT: 0, auraCd: 0, hurtT: 1.5,
     angle: [0, Math.PI / 2], timer: [0, w2 ? WEAPONS[w2].cd * 0.5 : 0], bumps: [0, 0], stacks: [0, 0],
-    foes: Array.from({ length: cap }, (_, i) => newFoe(i)), alive: 0, spawned: 0, spawnT: 0.5, kills: 0, wave: 1,
+    foes: Array.from({ length: cap }, (_, i) => newFoe(i)), alive: 0, spawned: 0, spawnT: 0, kills: 0, wave: 1,
     killsBy: { weapon1: 0, weapon2: 0, ram: 0, status: 0, wall: 0, body: 0 },
     coins: Array.from({ length: MAX_COINS }, () => ({ live: false, x: 0, y: 0, vx: 0, vy: 0, age: 0 })),
     shots: Array.from({ length: MAX_SHOTS }, () => ({ live: false, kind: 'turret' as WeaponId, slot: 0, x: 0, y: 0, vx: 0, vy: 0, r: 0, dmg: 0, life: 0, age: 0, pierce: 0, bounce: 0, turnAt: 0, last: -1, last2: -1 })),
@@ -754,7 +754,9 @@ function updateAura(h: HordeRun): void {
 
 // ---------- spawning ----------
 export const goalOf = (h: HordeRun): number => (h.endless ? ENDLESS_GOAL : CLEAR_GOAL);
-export const spawnInterval = (wave: number): number => Math.max(0.07, 0.36 - (wave - 1) * 0.012);
+export const spawnInterval = (wave: number): number => Math.max(0.13, 0.3 - (wave - 1) * 0.005);
+/** the crowd that is already at the gates when a run starts */
+export const OPENING_CROWD = 20;
 
 function kindFor(h: HordeRun): FoeKind {
   if ((BOSS_AT as readonly number[]).includes(h.spawned + 1)) return 'mini-boss';
@@ -793,7 +795,7 @@ export function spawnFoe(h: HordeRun): boolean {
 function updateSpawns(h: HordeRun): void {
   h.spawnT -= DT;
   if (h.spawnT > 0) return;
-  const batch = 1 + Math.min(3, Math.floor(h.wave / 12));
+  const batch = h.spawned === 0 ? OPENING_CROWD : h.wave >= 18 ? 2 : 1;
   let any = false;
   for (let i = 0; i < batch; i++) any = spawnFoe(h) || any;
   if (!any) return;

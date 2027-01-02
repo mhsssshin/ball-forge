@@ -20,19 +20,74 @@ export interface BattleLayout { arena: Rect; player: Rect; enemy: Rect; forge: R
 /** over the attract fight: title and rank line from the top, the mode chips and FIGHT! from the bottom; FIGHT! breathes by 4% */
 export function introCards(a: Rect): { title: Rect; rank: Rect; fight: Rect; slots: Rect } {
   const x = a.x + a.w * 0.04, w = a.w * 0.92;
-  const slots = r(x, a.y + a.h - 72, w, 58);
-  const fight = r(a.x + a.w * 0.19, slots.y - 84, a.w * 0.62, 64);
+  // two rows of chips
+  const slots = r(x, a.y + a.h - 130, w, 122);
+  const fight = r(a.x + a.w * 0.19, slots.y - 76, a.w * 0.62, 64);
   const title = r(x, a.y + a.h * 0.08, w, 52);
   const rank = r(a.x + (a.w - 220) / 2, title.y + title.h + 10, 220, 40);
   return { title, rank, fight, slots };
 }
 
-/** the chips in their row, centred; room for up to four */
+/** the chips, each row centred: one row of up to four, or two rows (3 + 2 for five) */
 export function modeSlotRects(area: Rect, count: number): Rect[] {
   const gap = 6;
-  const w = Math.min(104, (area.w - (count - 1) * gap) / count);
-  const x = area.x + (area.w - count * w - (count - 1) * gap) / 2;
-  return Array.from({ length: count }, (_, i) => r(x + i * (w + gap), area.y, w, area.h));
+  const rows = count > 4 ? 2 : 1;
+  const per = Math.ceil(count / rows);
+  const w = Math.min(104, (area.w - (per - 1) * gap) / per);
+  const h = (area.h - (rows - 1) * gap) / rows;
+  return Array.from({ length: count }, (_, i) => {
+    const row = Math.floor(i / per), n = Math.min(per, count - row * per);
+    const x = area.x + (area.w - n * w - (n - 1) * gap) / 2;
+    return r(x + (i % per) * (w + gap), area.y + row * (h + gap), w, h);
+  });
+}
+
+export interface HordeLayout { arena: Rect; exit: Rect; gear: Rect; hud: Rect; hp: Rect; name: Rect | null; upgrade: Rect; coins: Rect; tech: Rect }
+
+/** the running fight: the square arena, the counter above it (or beside it) and the two buttons at the foot */
+export function hordeLayout(v: View): HordeLayout {
+  const { W, H } = v;
+  if (v.landscape) {
+    const size = Math.min(H - 16, W - 236);
+    const ax = (W - size) / 2;
+    const side = Math.min(200, ax - 16);
+    const rx = W - side - 8;
+    return {
+      arena: r(ax, (H - size) / 2, size, size),
+      exit: r(8, 8, 44, 40), gear: r(W - 52, 8, 44, 40),
+      hud: r(8, 56, side, 92), hp: r(8, 154, side, 20), name: r(8, 180, side, 18),
+      upgrade: r(8, H - 108, side, 100), coins: r(rx, H - 178, side, 62), tech: r(rx, H - 108, side, 100),
+    };
+  }
+  const size = Math.min(W - 16, H - 232);
+  const bw = Math.floor((W - 16 - 94) / 2);
+  return {
+    arena: r((W - size) / 2, 128 + Math.max(0, (H - 232 - size) / 2), size, size),
+    exit: r(8, 8, 44, 44), gear: r(W - 52, 8, 44, 44),
+    hud: r(58, 8, W - 116, 88), hp: r(8, 102, W - 16, 20), name: null,
+    upgrade: r(8, H - 98, bw, 90), coins: r(14 + bw, H - 98, W - 28 - bw * 2, 90), tech: r(W - 8 - bw, H - 98, bw, 90),
+  };
+}
+
+export interface HordeSheetLayout { title: Rect; cards: Rect[]; endless: Rect; start: Rect; back: Rect }
+
+/** the preset sheet in front of a run */
+export function hordeSheetLayout(v: View, count: number): HordeSheetLayout {
+  const { W, H } = v;
+  if (v.landscape) {
+    const left = Math.min(280, Math.round(W * 0.4));
+    const x = left + 16, w = Math.min(420, W - x - 8);
+    return {
+      title: r(8, 24, left, 92),
+      cards: Array.from({ length: count }, (_, i) => r(x, 12 + i * 74, w, 68)),
+      endless: r(8, H - 176, left, 44), start: r(8, H - 124, left, 62), back: r(8, H - 56, left, 48),
+    };
+  }
+  return {
+    title: r(8, 12, W - 16, 92),
+    cards: Array.from({ length: count }, (_, i) => r(16, 116 + i * 74, W - 32, 68)),
+    endless: r(16, H - 176, W - 32, 44), start: r(16, H - 124, W - 32, 62), back: r(16, H - 56, W - 32, 48),
+  };
 }
 
 export function battleLayout(v: View): BattleLayout {

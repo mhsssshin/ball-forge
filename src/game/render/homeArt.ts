@@ -55,7 +55,20 @@ function cupSlot(app: App): ModeSlot {
   return { id: 'mode-cup', icon: (c, x, y) => drawTrophy(c, x, y, 10, true), label: TEXT.cupChip, value, fill: '#7a5318', tap: () => app.openCup() };
 }
 
-/** the chips of the home screen, in order; four fit */
+function foeIcon(c: C, x: number, y: number): void {
+  for (const s of [-1, 1]) { poly(c, [x + s * 3, y - 6, x + s * 11, y - 12, x + s * 9, y - 1]); ink(c, '#e0572f', 2); }
+  circle(c, x, y, 9); ink(c, '#c2266b', 2);
+  c.fillStyle = '#ffe27a';
+  c.fillRect(x - 5, y - 3, 3.5, 3.5);
+  c.fillRect(x + 1.5, y - 3, 3.5, 3.5);
+}
+
+function hordeSlot(app: App): ModeSlot {
+  const best = Math.max(0, ...Object.values(app.save.horde.best).map((b) => b.foes));
+  return { id: 'mode-horde', icon: foeIcon, label: TEXT.hordeChip, value: best ? TEXT.hordeBest(best.toLocaleString('en-US')) : TEXT.hordeVs, fill: '#7a1f4f', tap: () => app.openHorde() };
+}
+
+/** the chips of the home screen, in order: three on the first row, the rest under them */
 export function modeSlots(app: App, t: number): ModeSlot[] {
   const date = dateKey(app.now);
   const ghost = dailyGhost(date);
@@ -89,6 +102,7 @@ export function modeSlots(app: App, t: number): ModeSlot[] {
       progress: goal?.ratio,
     },
     cupSlot(app),
+    hordeSlot(app),
   ];
 }
 

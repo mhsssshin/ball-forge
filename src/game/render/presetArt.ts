@@ -43,7 +43,7 @@ export function drawPresetChips(c: C, ui: Ui, bar: Rect, app: App): void {
   s.lineup.forEach((p, at) => {
     const r = L.chips[at];
     const active = p === s.activePreset;
-    ui.button(c, `preset-${p}`, r, chipText(c, p, s.presets[p].name, r.w - 14, 13), () => app.tapPreset(p), { size: 13, selected: active, fill: active ? '#d0662c' : '#463a6c' });
+    ui.button(c, `preset-${p}`, r, chipText(c, p, s.presets[p].name, r.w - 14, 13), () => app.tapPreset(p), { size: 13, sub: s.horde.best[s.presets[p].id] ? TEXT.hordeBest(s.horde.best[s.presets[p].id].foes.toLocaleString('en-US')) : undefined, selected: active, fill: active ? '#d0662c' : '#463a6c' });
   });
   if (L.add) ui.button(c, 'preset-add', L.add, '+', () => app.openPresetNew(), { size: 20, fill: '#2f8a6a' });
   ui.button(c, 'preset-edit', L.edit, '', () => app.openPreset(), { fill: '#3f6a9a' });

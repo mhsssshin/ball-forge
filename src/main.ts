@@ -1,5 +1,9 @@
 import { DT, GAME_ID, MANUAL, TEST_HOOK } from './config';
-import { play, setMuted, setVolume, unlockAudio, type Sound } from './game/audio/sfx';
+import { cued, play, setMuted, setVolume, unlockAudio, type Sound } from './game/audio/sfx';
+import { HordeMode } from './game/hordeMode';
+import { drawHorde, type HordeActions } from './game/render/hordeArt';
+import { CAP_DESKTOP, CAP_MOBILE, runSeconds, spawnFoe, upgradeCost, techCost } from './game/sim/horde';
+import { selectPreset as choosePresetSlot } from './game/sim/presets';
 import { drawBackdrop } from './game/render/arena';
 import { ABILITY_SLOTS, Fx, POP_SEC, outlined } from './game/render/fx';
 import { CARD_GAP, CARD_H, abilityCells, battleLayout,computeView, forgeLayout, type View } from './game/render/layout';
@@ -56,7 +60,7 @@ let holdWrites = wantsCloud;
 const ghosts = createGhostService();
 const fx = new Fx();
 const ui = new Ui();
-let screen: 'battle' | 'forge' | 'cup' = 'battle';
+let screen: 'battle' | 'forge' | 'cup' | 'horde' = 'battle';
 /** what the cup screen still has to show off when it is next opened */
 let cupNews: 'grow' | 'champion' | null = null;
 let confettiDue = false;
@@ -107,6 +111,57 @@ function newMatch(): MatchState {
   matchSeed = (Math.imul(matchSeed, 1664525) + 1013904223) >>> 0;
   return campaignMatch(save, matchSeed);
 }
+
+/** a small or touch screen gets the lower foe cap */
+const hordeCap = (): number => (matchMedia('(pointer: coarse)').matches || Math.min(innerWidth, innerHeight) < 600 ? CAP_MOBILE : CAP_DESKTOP);
+const horde = new HordeMode({
+  save, persist: () => persist(), now: () => Date.now(), cap: hordeCap,
+  gameplay: (on) => { if (on) platform.gameplayStart(); else platform.gameplayStop(); },
+  happy: () => { platform.happytime(); },
+});
+
+/** back to the home screen from the horde */
+function leaveHorde(): void {
+  horde.close();
+  shareBox.hidden = true;
+  screen = 'battle';
+  app.intro = true;
+  app.modal = app.foe = app.dailyDate = null;
+  resultModal = null;
+  endTimer = -1;
+  reset(demoMatch());
+  persist();
+  play('tap');
+}
+
+const hordeActions: HordeActions = {
+  choose: (i) => horde.choose(i),
+  toggleEndless: () => horde.toggleEndless(),
+  start: () => horde.start(),
+  back: leaveHorde,
+  settings: () => app.openSettings(),
+  giveUp: () => horde.giveUp(),
+  upgrade: () => horde.upgrade(),
+  tech: () => horde.tech(),
+  carryOn: () => horde.carryOn(),
+  retry: () => horde.retry(),
+  edit() {
+    const i = horde.presetIndex();
+    horde.close();
+    screen = 'battle';
+    if (i >= 0 && choosePresetSlot(save, i)) persist();
+    app.openForge();
+  },
+  share() {
+    const { code, record } = horde.shareText();
+    shareText.value = `${record}\n${code}`;
+    shareNote.textContent = TEXT.shareSelect;
+    shareBox.hidden = false;
+    shareText.select();
+    copyShare();
+    play('tap');
+  },
+};
 
 /** the attract fight shown behind the FIGHT! button */
 function demoMatch(): MatchState {
@@ -414,6 +469,19 @@ const app: App = {
     app.cupView.ceremony = -1;
     play('tap');
   },
+  openHorde() {
+    if (app.modal?.kind === 'offline') return;
+    screen = 'horde';
+    app.intro = false;
+    app.modal = app.foe = app.dailyDate = null;
+    resultModal = null;
+    endTimer = -1;
+    aiming.on = false;
+    save.onboarded = true;
+    horde.open();
+    persist();
+    platform.gameplayStop();
+  },
   openSettings() {
     app.modal = { kind: 'settings' };
     aiming.on = false;
@@ -566,9 +634,21 @@ presetBox.querySelector('form')!.addEventListener('submit', (e) => {
 });
 document.getElementById('preset-cancel')!.addEventListener('click', () => { presetBox.hidden = true; });
 
+const shareBox = document.getElementById('share') as HTMLDivElement;
+const shareText = document.getElementById('share-text') as HTMLTextAreaElement;
+const shareNote = document.getElementById('share-note') as HTMLParagraphElement;
+/** where the clipboard is refused the text stays selected for a manual copy */
+function copyShare(): void {
+  void Promise.resolve()
+    .then(() => navigator.clipboard.writeText(shareText.value))
+    .then(() => { shareNote.textContent = TEXT.shareCopied; }, () => { shareNote.textContent = TEXT.shareSelect; shareText.select(); });
+}
+document.getElementById('share-copy')!.addEventListener('click', () => { shareText.select(); copyShare(); });
+document.getElementById('share-close')!.addEventListener('click', () => { shareBox.hidden = true; });
+
 /** opens a waiting report as soon as nothing else is on screen */
 function showReport(): void {
-  if (save.pending && !app.modal && !claiming && !aiming.on) app.modal = { kind: 'offline', report: save.pending };
+  if (save.pending && !app.modal && !claiming && !aiming.on && screen !== 'horde') app.modal = { kind: 'offline', report: save.pending };
 }
 
 async function offlineCheck(): Promise<void> {
@@ -616,7 +696,7 @@ let homeDate = dateKey(Date.now());
  */
 function homeOnNewDay(): void {
   const today = dateKey(Date.now());
-  if (today <= homeDate || app.intro || paused || claiming || !nickBox.hidden || !canCheckin(save, Date.now())) return;
+  if (today <= homeDate || app.intro || paused || claiming || !nickBox.hidden || screen === 'horde' || !canCheckin(save, Date.now())) return;
   if (screen === 'battle' && app.match.phase !== 'matchEnd' && (app.match.phase !== 'aim' || app.foe)) return;
   if (app.modal && app.modal.kind !== 'result' && app.modal.kind !== 'box') return;
   homeDate = today;
@@ -693,6 +773,10 @@ function onEvents(events: SimEvent[], demo: boolean): void {
 }
 
 function tick(): void {
+  if (screen === 'horde') {
+    if (!app.modal && !paused && shareBox.hidden) horde.step();
+    return;
+  }
   if (screen !== 'battle' || (app.modal && !app.intro) || paused) return;
   const m = app.match;
   // the pause between rounds is not stretched by a hit stop: it stays within a second
@@ -742,9 +826,11 @@ function render(): void {
   c.setTransform(dpr * view.scale, 0, 0, dpr * view.scale, dpr * view.ox, dpr * view.oy);
   c.save();
   c.beginPath(); c.rect(0, 0, view.W, view.H); c.clip();
-  drawBackdrop(c, view.W, view.H, clock);
+  // the running horde covers most of the screen with its own floor: the animated backdrop is not worth its frame time
+  if (screen !== 'horde' || !horde.run) drawBackdrop(c, view.W, view.H, clock);
   ui.begin();
-  if (screen === 'forge') drawForge(c, view, ui, app, clock);
+  if (screen === 'horde') drawHorde(c, view, ui, horde, save, hordeActions, dpr * view.scale, clock);
+  else if (screen === 'forge') drawForge(c, view, ui, app, clock);
   else if (screen === 'cup') drawCup(c, view, ui, app, clock);
   else {
     const a = battleLayout(view).arena;
@@ -774,7 +860,7 @@ const POP_SHOW_SEC = 2.4;
 function accrue(dt: number): void {
   if (paused || document.hidden) return;
   const kind = app.modal?.kind;
-  const fighting = screen === 'battle' && !app.intro && !app.modal && app.match.phase === 'clash';
+  const fighting = screen === 'horde' ? horde.fighting && !app.modal : screen === 'battle' && !app.intro && !app.modal && app.match.phase === 'clash';
   if (!fighting && kind !== 'result' && kind !== 'box') return;
   const now = Date.now();
   rollSession(save, now);
@@ -803,6 +889,7 @@ function advance(dt: number): void {
   for (let n = 0; acc >= DT && n < 6; n++) { tick(); acc -= DT; }
   if (acc > DT) acc = 0;
   if (fx.hitstop <= 0) fx.update(dt);
+  if (screen === 'horde' && !app.modal) horde.update(dt);
   banner.t = Math.max(0, banner.t - dt);
   accrue(dt);
   if (pops[0] && (pops[0].t -= dt) <= 0) pops.shift();
@@ -915,7 +1002,17 @@ canvas.addEventListener('contextmenu', (e) => e.preventDefault());
 
 window.addEventListener('keydown', (e) => {
   // the name forms keep their own keys
-  if (!nickBox.hidden || !presetBox.hidden) return;
+  if (!nickBox.hidden || !presetBox.hidden || !shareBox.hidden) return;
+  if (screen === 'horde' && !app.modal) {
+    // 1 / 2 buy, Space or Enter starts and retries
+    if (horde.fighting && (e.code === 'Digit1' || e.code === 'Digit2')) { unlockAudio(); if (e.code === 'Digit1') horde.upgrade(); else horde.tech(); }
+    else if ((e.code === 'Space' || e.code === 'Enter') && !e.repeat && !horde.fighting) {
+      e.preventDefault();
+      unlockAudio();
+      if (!horde.run) horde.start(); else if (horde.card) horde.retry();
+    }
+    return;
+  }
   const digit = /^(?:Digit|Numpad)([1-5])$/.exec(e.code);
   if (digit && stripShown(app) && !app.modal) return app.pickRound(Number(digit[1]) - 1);
   if (e.code === 'KeyD' || e.code === 'ShiftLeft' || e.code === 'ShiftRight') {
@@ -1006,6 +1103,16 @@ async function boot(): Promise<void> {
   (window as unknown as Record<string, unknown>)[TEST_HOOK] = {
     gameId: GAME_ID,
     get screen() { return app.intro ? 'intro' : screen; },
+    get sounds() { return { ...cued }; },
+    get horde() {
+      const h = horde.run;
+      return h ? { phase: h.phase, kills: h.kills, wave: h.wave, alive: h.alive, spawned: h.spawned, cap: h.cap, hp: h.hp, sec: runSeconds(h), tick: h.tick, purse: h.purse, upgradeCost: upgradeCost(h), techCost: techCost(h), tiers: [...h.tiers], techs: h.techs, card: !!horde.card, pick: horde.pick, endless: h.endless } : { phase: null, pick: horde.pick, card: false };
+    },
+    // load test, only with ?test=1: an unhurtable ball and the arena filled to its cap
+    ...(/[?&]test=1(&|$)/.test(location.search) ? {
+      hordeLoad: () => { horde.invincible = true; if (horde.run) { horde.run.invincible = true; while (spawnFoe(horde.run)) { /* to the cap */ } } },
+      hordeGrant: (coins: number) => { if (horde.run) horde.run.purse += coins; },
+    } : {}),
     get cup() { return { ...app.cupView, round: app.cupRound }; },
     get modal() { return app.modal?.kind ?? null; },
     get save() { return structuredClone(save); },

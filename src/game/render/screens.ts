@@ -72,6 +72,7 @@ export interface App {
   upgrade(pay: 'scrap' | 'coins'): void;
   openBox(): void;
   closeModal(): void;
+  openHorde(): void;
   equipAndFight(id: PartId): void;
   claimOffline(double: boolean): void;
   doubleCoins(): void;
