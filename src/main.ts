@@ -2,18 +2,18 @@ import { DT, GAME_ID, MANUAL, TEST_HOOK } from './config';
 import { play, setMuted, setVolume, unlockAudio, type Sound } from './game/audio/sfx';
 import { drawBackdrop } from './game/render/arena';
 import { ABILITY_SLOTS, Fx, POP_SEC, outlined } from './game/render/fx';
-import { CARD_GAP, CARD_H, abilityCells, battleLayout,computeView, forgeLayout, introCards, type View } from './game/render/layout';
+import { CARD_GAP, CARD_H, abilityCells, battleLayout,computeView, forgeLayout, type View } from './game/render/layout';
 import { drawScene } from './game/render/scene';
 import { circle, ink, poly } from './game/render/shapes';
 import { tierFrame } from './game/render/pvpArt';
 import { drawIntro } from './game/render/homeArt';
 import { TEXT, rewardText } from './game/render/strings';
-import { AUTO_FIGHT_SECONDS, CLAIM_SECONDS, SPIN_SECONDS, drawBattleHud, drawForge, drawGhostNotice, drawModal, idsFor, reelPos, type App, type Modal } from './game/render/screens';
+import { AUTO_FIGHT_SECONDS, CLAIM_SECONDS, SPIN_SECONDS, drawBattleHud, drawForge, drawModal, idsFor, reelPos, type App, type Modal } from './game/render/screens';
 import { Ui, box } from './game/render/ui';
 import { categoryOf } from './game/sim/data';
 import { detectLang, pageText, partName, setLang, type Lang } from './game/i18n';
-import { gearButton, volumeAt } from './game/render/settingsArt';
-import { homeGear, settingsLayout } from './game/render/layout';
+import { volumeAt } from './game/render/settingsArt';
+import { settingsLayout } from './game/render/layout';
 import { pickGhost, type Ghost } from './game/sim/ghost';
 import { AIM_TICKS, choosePreset, intervene, launch, stepMatch } from './game/sim/match';
 import { addPreset, deletePreset, renamePreset, selectPreset, swapLineup } from './game/sim/presets';
@@ -657,9 +657,6 @@ function render(): void {
     if (app.intro || app.foe) tierFrame(c, a, save.pvp.tier, 4, 1);
     if (app.intro) {
       drawIntro(c, ui, a, app, clock);
-      gearButton(c, ui, 'gear-home', homeGear(a), () => app.openSettings());
-      // the first upload follows the first fight, so it is announced before it
-      drawGhostNotice(c, ui, introCards(a).notice);
     } else if (app.match.phase === 'aim' && !app.modal) drawAim(c);
     if (stripShown(app)) drawPresetStrip(c, ui, a, app);
     if (banner.t > 0) outlined(c, banner.text, a.x + a.w / 2, a.y + a.h * 0.28, 30, '#ffd23f', a.w - 16);

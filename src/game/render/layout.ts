@@ -17,18 +17,14 @@ const r = (x: number, y: number, w: number, h: number): Rect => ({ x, y, w, h })
 
 export interface BattleLayout { arena: Rect; player: Rect; enemy: Rect; forge: Rect; pvp: Rect; sound: Rect; mode: Rect; prev: Rect; stage: Rect; next: Rect; dash: Rect; daily: Rect }
 
-/**
- * Over the attract fight: title and rank line from the top; the mode chips and FIGHT! stacked from the bottom
- * (above the upload notice). FIGHT! breathes by 4%.
- */
-export function introCards(a: Rect): { title: Rect; rank: Rect; fight: Rect; slots: Rect; notice: Rect } {
+/** over the attract fight: title and rank line from the top, the mode chips and FIGHT! from the bottom; FIGHT! breathes by 4% */
+export function introCards(a: Rect): { title: Rect; rank: Rect; fight: Rect; slots: Rect } {
   const x = a.x + a.w * 0.04, w = a.w * 0.92;
-  const notice = r(a.x + 10, a.y + a.h - 60, a.w - 20, 52);
-  const slots = r(x, notice.y - 64, w, 58);
-  const fight = r(a.x + a.w * 0.19, slots.y - 76, a.w * 0.62, 64);
-  const title = r(x, a.y + a.h * 0.06, w, 52);
-  const rank = r(a.x + (a.w - 220) / 2, title.y + title.h + 8, 220, 40);
-  return { title, rank, fight, slots, notice };
+  const slots = r(x, a.y + a.h - 72, w, 58);
+  const fight = r(a.x + a.w * 0.19, slots.y - 84, a.w * 0.62, 64);
+  const title = r(x, a.y + a.h * 0.08, w, 52);
+  const rank = r(a.x + (a.w - 220) / 2, title.y + title.h + 10, 220, 40);
+  return { title, rank, fight, slots };
 }
 
 /** the chips in their row, centred; room for up to four */
@@ -84,14 +80,12 @@ export function abilityCells(panel: Rect): Rect[] {
   return Array.from({ length: 5 }, (_, i) => r(x + step * i + (step - size) / 2, y, size, size));
 }
 
-/** the settings button in the top right corner of the home screen arena */
-export const homeGear = (a: Rect): Rect => r(a.x + a.w - 40, a.y + 4, 32, 32);
-
-/** the settings dialog: language pair, volume track, mute, the one-round test switch and close */
-export function settingsLayout(v: View): { panel: Rect; lang: Rect[]; slider: Rect; mute: Rect; test: Rect; close: Rect } {
+/** the settings dialog: language pair, volume track, mute, the one-round test switch, the upload notice and close */
+export function settingsLayout(v: View): { panel: Rect; lang: Rect[]; slider: Rect; mute: Rect; test: Rect; notice: Rect; close: Rect } {
+  // 384 is as tall as a landscape view (390) allows
   const { panel } = modalLayout(v, 384);
   const x = panel.x + 16, w = panel.w - 32, y = panel.y;
-  return { panel, lang: row(2, x, y + 74, w, 50), slider: r(x, y + 154, w, 44), mute: r(x, y + 208, w, 48), test: r(x, y + 262, w, 48), close: r(x, y + 320, w, 50) };
+  return { panel, lang: row(2, x, y + 62, w, 44), slider: r(x, y + 130, w, 44), mute: r(x, y + 176, w, 46), test: r(x, y + 224, w, 46), notice: r(panel.x + 8, y + 274, panel.w - 16, 48), close: r(x, y + 326, w, 48) };
 }
 
 /** the preset chips of the forge: one per preset, then "+" while there is room, then the pencil */

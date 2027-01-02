@@ -12,7 +12,7 @@ import { IDLE_AURA, drawAura } from './auraArt';
 import { drawBall } from './balls';
 import { ABILITY_SLOTS, FONT, POP_SEC, outlined, wrapText, type Fx } from './fx';
 import { drawPartIcon } from './icons';
-import { STRIP_BAND, abilityCells, battleLayout, forgeLayout,gridCards, modalLayout, type Rect, type View } from './layout';
+import { STRIP_BAND, abilityCells, battleLayout, forgeLayout, gridCards, modalLayout, settingsLayout, type Rect, type View } from './layout';
 import { drawRankGauge, drawReel, drawTierBadge, tierFrame } from './pvpArt';
 import { drawSeason } from './homeArt';
 import { INK, circle, ink } from './shapes';
@@ -272,11 +272,9 @@ export const CLAIM_SECONDS = 1.6;
 
 const NOTICE_LINE = 15;
 
-/** what online ghosts publish, in small print centred in `r`; shown wherever a first upload can start */
+/** what online ghosts publish, in small print centred in `r` of a dialog: settings, matchmaking and profile */
 export function drawGhostNotice(c: C, ui: Ui, r: Rect, layer = 0): void {
   ui.region('notice', r, layer);
-  // over the attract fight it needs a backing of its own
-  if (!layer) box(c, r, '#2c2342ee', 10, 3);
   const w = r.w - 10;
   const lines = wrapText(c, TEXT.ghostNotice, FONT.label, w);
   lines.forEach((line, i) => outlined(c, line, r.x + r.w / 2, r.y + r.h / 2 + (i - (lines.length - 1) / 2) * NOTICE_LINE, FONT.label, '#d9cff2', w));
@@ -416,7 +414,10 @@ export function drawForge(c: C, v: View, ui: Ui, app: App, t: number): void {
 export function drawModal(c: C, v: View, ui: Ui, app: App, t: number): void {
   const m = app.modal;
   if (!m) return;
-  if (m.kind === 'settings') return drawSettings(c, v, ui, app);
+  if (m.kind === 'settings') {
+    drawSettings(c, v, ui, app);
+    return drawGhostNotice(c, ui, settingsLayout(v).notice, 1);
+  }
   if (m.kind === 'preset' || m.kind === 'preset-new') return drawPresetModal(c, v, ui, app, m);
   const rounds = m.kind === 'result' ? m.rounds : undefined;
   const streakLine = m.kind === 'result' && m.streak ? winStreakText(m.streak) : '';

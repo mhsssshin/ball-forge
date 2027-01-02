@@ -41,10 +41,10 @@ export function drawSettings(c: C, v: View, ui: Ui, app: App): void {
   c.fillRect(0, 0, v.W, v.H);
   ui.region('dim', { x: 0, y: 0, w: 0, h: 0 }, 1);
   box(c, p, '#3a2c58', 20, 6);
-  outlined(c, TEXT.settings, cx, p.y + 28, 24, '#ffd23f', p.w - 24);
-  outlined(c, TEXT.language, cx, p.y + 60, FONT.body, '#d9cff2', p.w - 24);
+  outlined(c, TEXT.settings, cx, p.y + 24, 24, '#ffd23f', p.w - 24);
+  outlined(c, TEXT.language, cx, p.y + 50, FONT.body, '#d9cff2', p.w - 24);
   (['en', 'ko'] as const).forEach((l, i) => ui.button(c, `lang-${l}`, L.lang[i], l.toUpperCase(), () => app.setLanguage(l), { size: 18, selected: getLang() === l, fill: getLang() === l ? '#d0662c' : '#54467e' }, 1));
-  outlined(c, TEXT.sfxVolume(vol), cx, p.y + 140, FONT.body, app.save.muted ? '#8a78b8' : '#d9cff2', p.w - 24);
+  outlined(c, TEXT.sfxVolume(vol), cx, p.y + 118, FONT.body, app.save.muted ? '#8a78b8' : '#d9cff2', p.w - 24);
   ui.region('volume', s, 1);
   const track = { x: s.x + 12, y: s.y + 14, w: s.w - 24, h: 12 };
   box(c, track, INK, 6, 3);
